@@ -10,6 +10,25 @@ function normalizeName(value: string) {
   return value.trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
+function findWhatsAppHeader(grid: string[][]) {
+  const max = Math.min(30, grid.length)
+  for (let rowIndex = 0; rowIndex < max; rowIndex++) {
+    const header = (grid[rowIndex] || []).map((cell) => cell.trim().toLowerCase())
+    const nameIdx = header.findIndex((cell) =>
+      ['name', 'gym name', 'gym', 'gym_name'].includes(cell) || cell.includes('gym name'),
+    )
+    const phoneIdx = header.findIndex((cell) =>
+      ['phone', 'whatsapp', 'whatsapp number', 'phone / whatsapp', 'phone/whatsapp', 'number', 'mobile'].includes(cell) ||
+      cell.includes('whatsapp') ||
+      cell.includes('phone'),
+    )
+    if (nameIdx >= 0 && phoneIdx >= 0 && nameIdx !== phoneIdx) {
+      return { rowIndex, nameIdx, phoneIdx }
+    }
+  }
+  return null
+}
+
 export async function POST(request: NextRequest) {
   const auth = await requireAdmin()
   if (!auth.ok) return auth.response
@@ -19,14 +38,15 @@ export async function POST(request: NextRequest) {
   if (!csv.trim()) return NextResponse.json({ error: 'Paste a sheet with gym name and WhatsApp number.' }, { status: 400 })
 
   const grid = parseCsvRows(csv)
-  const header = (grid[0] || []).map((cell) => cell.trim().toLowerCase())
-  const nameIdx = header.findIndex((cell) => ['name', 'gym name', 'gym', 'gym_name'].includes(cell))
-  const phoneIdx = header.findIndex((cell) =>
-    ['phone', 'whatsapp', 'whatsapp number', 'phone / whatsapp', 'phone/whatsapp', 'number', 'mobile'].includes(cell),
-  )
-  const rows = nameIdx >= 0 && phoneIdx >= 0 ? grid.slice(1) : grid
-  const nameCol = nameIdx >= 0 ? nameIdx : 0
-  const phoneCol = phoneIdx >= 0 ? phoneIdx : 1
+  const headerInfo = findWhatsAppHeader(grid)
+  if (!headerInfo) {
+    return NextResponse.json({
+      error: 'Could not find gym name and WhatsApp number columns. Use headers like Gym Name and Phone / WhatsApp.',
+    }, { status: 400 })
+  }
+  const rows = grid.slice(headerInfo.rowIndex + 1)
+  const nameCol = headerInfo.nameIdx
+  const phoneCol = headerInfo.phoneIdx
 
   const db = createAdminClient()
   const { data: gyms, error } = await db.from('gyms').select('id, name, country, public_contact_phone')
