@@ -158,6 +158,7 @@ export async function POST(request: NextRequest) {
 
   for (const row of rows) {
     const res = resByIndex.get(row.rowIndex)!
+    if (row.errors.length > 0 && res.action === 'skip') continue
     if (row.errors.length > 0) {
       return NextResponse.json(
         { error: `Row ${row.rowIndex} has parse errors; fix the CSV and preview again.` },
@@ -173,6 +174,10 @@ export async function POST(request: NextRequest) {
   const created_ids: string[] = []
   const updated_ids: string[] = []
   const skipped_row_indexes: number[] = []
+  const numbers_added: Array<{ gym_id: string; name: string; phone: string }> = []
+  const already_had_number: Array<{ gym_id: string; name: string; phone: string }> = []
+  const no_usable_number: Array<{ gym_id: string; name: string; sheet_value: string | null }> = []
+  const skipped_rows: Array<{ row_index: number; name: string; reason: string }> = []
 
   const insertPayload = (row: BulkImportParsedRow) => ({
     owner_id: auth.user.id,
@@ -210,6 +215,11 @@ export async function POST(request: NextRequest) {
       const res = resByIndex.get(row.rowIndex)!
       if (res.action === 'skip') {
         skipped_row_indexes.push(row.rowIndex)
+        skipped_rows.push({
+          row_index: row.rowIndex,
+          name: row.name || '(blank name)',
+          reason: row.errors.length ? row.errors.join(' ') : 'Not found on the site',
+        })
         continue
       }
       if (res.action === 'update' && res.existing_gym_id) {
@@ -229,9 +239,16 @@ export async function POST(request: NextRequest) {
         if (row.city && !existing.city) patch.city = row.city
         if (row.country && !existing.country) patch.country = row.country
         if (row.google_maps_link && !existing.google_maps_link) patch.google_maps_link = row.google_maps_link
-        if (row.public_contact_phone && !existing.public_contact_phone) {
+        if (existing.public_contact_phone) {
+          already_had_number.push({ gym_id: existing.id, name: existing.name, phone: existing.public_contact_phone })
+        } else {
           const phone = gymWhatsAppNumber(row.public_contact_phone, existing.country || row.country)
-          if (phone) patch.public_contact_phone = `+${phone}`
+          if (phone) {
+            patch.public_contact_phone = `+${phone}`
+            numbers_added.push({ gym_id: existing.id, name: existing.name, phone: `+${phone}` })
+          } else {
+            no_usable_number.push({ gym_id: existing.id, name: existing.name, sheet_value: row.public_contact_phone })
+          }
         }
         if (row.facebook_link && !existing.facebook_link) patch.facebook_link = row.facebook_link
         if (row.instagram_link && !existing.instagram_link) patch.instagram_link = row.instagram_link
@@ -280,6 +297,10 @@ export async function POST(request: NextRequest) {
       created_count: created_ids.length,
       updated_count: updated_ids.length,
       skipped_count: skipped_row_indexes.length,
+      numbers_added,
+      already_had_number,
+      no_usable_number,
+      skipped_rows,
     }
 
     const { error: batchErr } = await admin.from('gym_bulk_import_batches').insert({

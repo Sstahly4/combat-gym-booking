@@ -29,8 +29,11 @@ interface PreviewStats {
 function defaultResolutions(rows: BulkImportParsedRow[]): Record<number, BulkImportRowResolution> {
   const m: Record<number, BulkImportRowResolution> = {}
   for (const r of rows) {
-    if (r.errors.length > 0) continue
-    if (r.duplicate_matches.length === 1) {
+    if (r.errors.length > 0) {
+      m[r.rowIndex] = { row_index: r.rowIndex, action: 'skip' }
+      continue
+    }
+    if (r.duplicate_matches.length > 0) {
       m[r.rowIndex] = {
         row_index: r.rowIndex,
         action: 'update',
@@ -38,7 +41,6 @@ function defaultResolutions(rows: BulkImportParsedRow[]): Record<number, BulkImp
       }
       continue
     }
-    if (r.duplicate_matches.length > 1) continue
     if (r.disciplines.length === 0) {
       m[r.rowIndex] = { row_index: r.rowIndex, action: 'skip' }
       continue
@@ -46,6 +48,50 @@ function defaultResolutions(rows: BulkImportParsedRow[]): Record<number, BulkImp
     m[r.rowIndex] = { row_index: r.rowIndex, action: 'create' }
   }
   return m
+}
+
+type NamedRow = { name: string; phone?: string; sheet_value?: string | null; reason?: string }
+
+function ResultList({ title, items, render }: { title: string; items: NamedRow[]; render: (r: NamedRow) => string }) {
+  if (!items.length) return null
+  return (
+    <details className="mt-2" open={items.length <= 15}>
+      <summary className="cursor-pointer font-medium">
+        {title} ({items.length})
+      </summary>
+      <ul className="mt-1 max-h-56 list-disc overflow-auto pl-5 text-xs">
+        {items.map((r, i) => (
+          <li key={`${r.name}-${i}`}>{render(r)}</li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function ImportResult({ summary }: { summary: Record<string, unknown> }) {
+  const list = (key: string) => (Array.isArray(summary[key]) ? (summary[key] as NamedRow[]) : [])
+  const added = list('numbers_added')
+  const had = list('already_had_number')
+  const unusable = list('no_usable_number')
+  const skipped = list('skipped_rows')
+  const created = typeof summary.created_count === 'number' ? summary.created_count : 0
+
+  return (
+    <div className="min-w-0 flex-1">
+      <p className="font-medium">
+        Import finished: added {added.length} WhatsApp number{added.length === 1 ? '' : 's'}
+        {created ? `, created ${created} new draft gym${created === 1 ? '' : 's'}` : ''}.
+      </p>
+      <ResultList title="Numbers added" items={added} render={(r) => `${r.name} — ${r.phone}`} />
+      <ResultList title="Already had a number (left as is)" items={had} render={(r) => `${r.name} — ${r.phone}`} />
+      <ResultList
+        title="No usable number in the sheet"
+        items={unusable}
+        render={(r) => `${r.name}${r.sheet_value ? ` — "${r.sheet_value}"` : ' — blank'}`}
+      />
+      <ResultList title="Skipped rows" items={skipped} render={(r) => `${r.name} — ${r.reason}`} />
+    </div>
+  )
 }
 
 function gymBlock(label: string, row: BulkImportParsedRow | BulkGymDuplicateGym, isCsv: boolean) {
@@ -204,7 +250,6 @@ export default function AdminBulkGymImportPage() {
 
   const allResolved = useMemo(() => {
     if (!rows?.length) return false
-    if (rows.some((r) => r.errors.length > 0)) return false
     return rows.every((r) => Boolean(resolutions[r.rowIndex]))
   }, [rows, resolutions])
 
@@ -286,12 +331,7 @@ export default function AdminBulkGymImportPage() {
       {commitSummary && (
         <div className="mb-6 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-950">
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <div>
-            <p className="font-medium">Import finished</p>
-            <pre className="mt-2 max-h-48 overflow-auto rounded bg-white/80 p-2 text-xs">
-              {JSON.stringify(commitSummary, null, 2)}
-            </pre>
-          </div>
+          <ImportResult summary={commitSummary} />
         </div>
       )}
 
@@ -405,7 +445,7 @@ export default function AdminBulkGymImportPage() {
           <CardContent className="space-y-3 text-sm text-stone-600">
             <ol className="list-decimal space-y-2 pl-4">
               <li>Run preview — parse errors show in the table.</li>
-              <li>Existing gyms are matched by Gym ID, then name and city. One match is set to update missing info.</li>
+              <li>Gyms already on the site are matched by Gym ID, then name and city, and get any missing number automatically. No review needed.</li>
               <li>Commit — uses a batch id so double-clicks do not duplicate.</li>
             </ol>
             {stats && (
@@ -490,21 +530,21 @@ export default function AdminBulkGymImportPage() {
                       </td>
                       <td className="py-2">
                         {err ? (
-                          <span className="text-xs text-stone-400">—</span>
+                          <span className="text-xs text-stone-500">Skip</span>
                         ) : dup ? (
-                          <div className="flex flex-col gap-1">
-                            <Button type="button" variant="outline" size="sm" onClick={() => openDuplicateModal(r)}>
-                              Review duplicate…
-                            </Button>
-                            {res ? (
-                              <span className="text-xs text-stone-600">
-                                {res.action === 'skip' && 'Skip'}
-                                {res.action === 'update' && `Update ${res.existing_gym_id?.slice(0, 8)}…`}
-                                {res.action === 'create_anyway' && 'Add new anyway'}
-                              </span>
-                            ) : (
-                              <span className="text-xs text-amber-800">Needs choice</span>
-                            )}
+                          <div className="flex flex-col items-start gap-0.5">
+                            <span className="text-xs text-stone-700">
+                              {res?.action === 'skip' && 'Skip'}
+                              {res?.action === 'update' && 'Add missing number'}
+                              {res?.action === 'create_anyway' && 'Add new anyway'}
+                            </span>
+                            <button
+                              type="button"
+                              className="text-xs text-[#003580] underline-offset-2 hover:underline"
+                              onClick={() => openDuplicateModal(r)}
+                            >
+                              Change
+                            </button>
                           </div>
                         ) : res?.action === 'skip' ? (
                           <span className="text-xs text-stone-500">Skip — no matching gym</span>
