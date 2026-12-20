@@ -241,6 +241,17 @@ describe('buildParsedRowsFromGrid + attachDuplicates', () => {
     expect(rows[0].rowIndex).toBe(3)
   })
 
+  it('does not require sports when a sports column is present but empty', () => {
+    const grid = parseCsvRows(
+      'Gym Name,City,Primary Number,Sports\nTiger Gym,Bangkok,+66 81 234 5678,\n',
+    )
+    const { rows, header_error } = buildParsedRowsFromGrid(grid, 'Thailand')
+    expect(header_error).toBeUndefined()
+    expect(rows[0].errors).toEqual([])
+    expect(rows[0].public_contact_phone).toBe('+66 81 234 5678')
+    expect(rows[0].disciplines).toEqual([])
+  })
+
   it('reads the outreach sheet headers and does not require sports', () => {
     const grid = parseCsvRows(
       [

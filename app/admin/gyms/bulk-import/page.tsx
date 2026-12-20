@@ -39,6 +39,10 @@ function defaultResolutions(rows: BulkImportParsedRow[]): Record<number, BulkImp
       continue
     }
     if (r.duplicate_matches.length > 1) continue
+    if (r.disciplines.length === 0) {
+      m[r.rowIndex] = { row_index: r.rowIndex, action: 'skip' }
+      continue
+    }
     m[r.rowIndex] = { row_index: r.rowIndex, action: 'create' }
   }
   return m
@@ -259,7 +263,7 @@ export default function AdminBulkGymImportPage() {
           <span className="font-medium">Gym Name</span>, <span className="font-medium">City</span>,{' '}
           <span className="font-medium">Primary Number</span>, <span className="font-medium">Secondary Number</span>,{' '}
           <span className="font-medium">FaceBook/Instagram</span>, and <span className="font-medium">Gym ID</span>.
-          If the gym is already on the site, import fills in a missing WhatsApp number and other blank contact fields. A Python <span className="font-mono text-xs">all_gyms=[...]</span> list is not supported —
+          Sports are optional. If the gym is already on the site, import fills in a missing WhatsApp number and other blank contact fields. A Python <span className="font-mono text-xs">all_gyms=[...]</span> list is not supported —
           export to Excel or CSV first.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
@@ -502,6 +506,8 @@ export default function AdminBulkGymImportPage() {
                               <span className="text-xs text-amber-800">Needs choice</span>
                             )}
                           </div>
+                        ) : res?.action === 'skip' ? (
+                          <span className="text-xs text-stone-500">Skip — no matching gym</span>
                         ) : (
                           <span className="text-xs text-stone-500">Create draft</span>
                         )}

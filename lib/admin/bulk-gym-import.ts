@@ -568,7 +568,7 @@ export function buildParsedRowsFromGrid(
 
     const errors: string[] = []
     if (!name) errors.push('Gym name is empty.')
-    if (!city) errors.push('City is empty.')
+    if (!city && !gym_id) errors.push('City is empty.')
 
     let country = countryCell
     if (!country) {
@@ -580,13 +580,7 @@ export function buildParsedRowsFromGrid(
     }
     if (!country) errors.push('Country is empty (column and default are blank).')
 
-    const { disciplines, unknown_tokens } = mapDisciplineCell(sportsRaw)
-    if (unknown_tokens.length) {
-      errors.push(`Unknown sport tokens (map or remove): ${unknown_tokens.join(', ')}`)
-    }
-    if (idx.disciplines !== -1 && disciplines.length === 0 && !sportsRaw.trim()) {
-      errors.push('Sports / disciplines cell is empty.')
-    }
+    const { disciplines } = mapDisciplineCell(sportsRaw)
 
     let offers_accommodation = false
     if (accommodationRaw) {
