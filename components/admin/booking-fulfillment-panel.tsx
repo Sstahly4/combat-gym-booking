@@ -63,6 +63,7 @@ export function BookingFulfillmentPanel({ booking, disabled, onUpdated }: Props)
     discipline: booking.discipline,
     trainingTier: booking.package?.type === 'accommodation' ? null : booking.training_tier,
   })
+  const whatsappHref = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : null
 
   async function save(action: 'confirm_gym' | 'record_payout') {
     setSaving(true)
@@ -86,6 +87,26 @@ export function BookingFulfillmentPanel({ booking, disabled, onUpdated }: Props)
       onUpdated()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save this update.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function saveGymPhone() {
+    if (listedPhone || !phone) return
+    setSaving(true)
+    setError('')
+    try {
+      const response = await fetch(`/api/admin/bookings/${booking.id}/fulfillment`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_gym_phone', phone: backupPhone }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not save the gym WhatsApp number.')
+      onUpdated()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save the gym WhatsApp number.')
     } finally {
       setSaving(false)
     }
@@ -115,7 +136,36 @@ export function BookingFulfillmentPanel({ booking, disabled, onUpdated }: Props)
               </p>
             ) : fulfillment.canContactGym ? (
               <>
-                <p>Ask the gym to confirm the dates and its price. Once it replies, record the confirmation here.</p>
+                <p>Message the gym on WhatsApp to confirm the dates and price. The button opens your WhatsApp chat with the gym.</p>
+                {!listedPhone ? (
+                  <div className="space-y-1">
+                    <label className="block font-medium" htmlFor="gym-outreach-phone">Gym WhatsApp number</label>
+                    <input id="gym-outreach-phone" type="tel" value={backupPhone}
+                      placeholder="+66…" onChange={(event) => setBackupPhone(event.target.value)}
+                      className="w-full max-w-[16rem] rounded-md border border-stone-200 bg-white px-3 py-2" />
+                    <p className="text-xs text-stone-600">This gym has no WhatsApp number saved yet. Enter it once and it will be reused next time.</p>
+                  </div>
+                ) : (
+                  <p className="text-xs text-stone-600">Gym WhatsApp: +{listedPhone}</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {whatsappHref ? (
+                    <a
+                      href={whatsappHref}
+                      className={buttonVariants()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => void saveGymPhone()}
+                    >
+                      Message gym on WhatsApp
+                    </a>
+                  ) : (
+                    <Button type="button" disabled>
+                      Message gym on WhatsApp
+                    </Button>
+                  )}
+                  <Button type="button" onClick={copyDraft} variant="outline">Copy draft</Button>
+                </div>
                 <label className="block font-medium" htmlFor="gym-outreach-draft">WhatsApp draft</label>
                 <textarea
                   id="gym-outreach-draft"
@@ -124,36 +174,14 @@ export function BookingFulfillmentPanel({ booking, disabled, onUpdated }: Props)
                   rows={6}
                   className="w-full rounded-md border border-stone-200 bg-white p-3 text-sm"
                 />
-                {!listedPhone ? (
-                  <div className="space-y-1">
-                    <label className="block font-medium" htmlFor="gym-outreach-phone">Gym WhatsApp number</label>
-                    <input id="gym-outreach-phone" type="tel" value={backupPhone}
-                      placeholder="+66…" onChange={(event) => setBackupPhone(event.target.value)}
-                      className="w-full max-w-[14rem] rounded-md border border-stone-200 bg-white px-3 py-2" />
-                    <p className="text-xs text-stone-600">Optional. Enter a verified gym number for this message only.</p>
-                  </div>
+                {!fulfillment.canConfirmGym ? (
+                  <p className="text-xs text-stone-600">
+                    You can still message the gym. Record confirmation after the guest payment is authorized.
+                  </p>
                 ) : null}
-                <div className="flex flex-wrap gap-2">
-                  {phone ? (
-                    <a href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`}
-                      className={buttonVariants({ size: 'sm' })}
-                      target="_blank" rel="noopener noreferrer">Open WhatsApp</a>
-                  ) : null}
-                  <Button type="button" onClick={copyDraft} variant="outline" size="sm">Copy draft</Button>
-                </div>
-                <p className="text-xs text-stone-600">
-                  {phone ? `Opens the draft for +${phone}. Verify the recipient before sending.` :
-                    'You can also copy the draft into the gym’s existing chat or another contact channel.'}
-                </p>
               </>
-            ) : fulfillment.canConfirmGym ? (
-              <p>Record the gym’s confirmation if it already accepted or fulfilled this booking.</p>
             ) : (
-              <p className="text-stone-600">
-                {fulfillment.stripeStatus === 'canceled'
-                  ? 'The card hold was released or expired. Resolve payment before confirming with the gym.'
-                  : 'There is no actionable gym request for this booking. Check the booking dates and payment status.'}
-              </p>
+              <p className="text-stone-600">This booking is closed, so there is no gym message to send.</p>
             )}
           </div>
         ) : null}

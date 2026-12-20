@@ -38,6 +38,22 @@ export function canRecordGymConfirmation(status: string, stripeStatus?: string |
     (['confirmed', 'pending', AWAITING_GYM_STATUS].includes(status) && stripeStatus === 'requires_capture')
 }
 
+const CLOSED_BOOKING_STATUSES = new Set([
+  'cancelled',
+  'declined',
+  'cancelled_by_gym',
+  'cancelled_by_traveller',
+  'no_show',
+  'refunded',
+  'disputed',
+  'completed',
+])
+
+/** Contacting the gym is independent of whether the card hold can still be captured. */
+export function canContactGymForBooking(status: string, gymConfirmedAt?: string | null): boolean {
+  return !gymConfirmedAt && !CLOSED_BOOKING_STATUSES.has(status)
+}
+
 /** Only use unambiguous international numbers; Thai mobile/landline numbers commonly have a local 0 prefix. */
 export function gymWhatsAppNumber(phone?: string | null, country?: string | null): string | null {
   let number = phone?.trim().replace(/[\s().-]/g, '') ?? ''

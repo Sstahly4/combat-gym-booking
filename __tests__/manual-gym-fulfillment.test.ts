@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildGymBookingMessage,
+  canContactGymForBooking,
   canRecordGymConfirmation,
   guestPriceForGymQuote,
   gymWhatsAppNumber,
@@ -30,6 +31,11 @@ describe('manual gym booking', () => {
     expect(canRecordGymConfirmation('pending', 'requires_capture')).toBe(true)
     expect(canRecordGymConfirmation('paid')).toBe(true)
     expect(canRecordGymConfirmation('cancelled_by_gym', 'requires_capture')).toBe(false)
+    expect(canContactGymForBooking('pending', null)).toBe(true)
+    expect(canContactGymForBooking('confirmed', null)).toBe(true)
+    expect(canContactGymForBooking('pending_confirmation', null)).toBe(true)
+    expect(canContactGymForBooking('pending', '2026-12-01T10:00:00Z')).toBe(false)
+    expect(canContactGymForBooking('cancelled_by_gym', null)).toBe(false)
   })
 
   it('accepts explicit international numbers and recognizes Thai local formatting', () => {

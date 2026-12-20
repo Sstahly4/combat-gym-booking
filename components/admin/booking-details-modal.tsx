@@ -351,7 +351,7 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
                   <span>Booking Status</span>
-                  {awaitingManualGym && booking.fulfillment.canConfirmGym
+                  {awaitingManualGym && booking.fulfillment.canContactGym
                     ? <Badge className="border-amber-200 bg-amber-100 text-amber-900">Awaiting gym</Badge>
                     : getStatusBadge(booking.status)}
                 </CardTitle>

@@ -4,7 +4,9 @@ import { PLATFORM_COMMISSION_RATE } from '@/lib/affiliates/constants'
 import { isBookingStartDateInPast } from '@/lib/booking/validate-booking-dates'
 import {
   AWAITING_GYM_STATUS,
+  canContactGymForBooking,
   canRecordGymConfirmation,
+  gymWhatsAppNumber,
   hasConfiguredGymPayout,
   needsManualGymContact,
   type FulfillmentGym,
@@ -27,7 +29,7 @@ async function loadBooking(id: string) {
     .eq('id', id)
     .maybeSingle()
   if (error) throw error
-  const gym = booking?.gym as (FulfillmentGym & { name: string }) | null | undefined
+  const gym = booking?.gym as (FulfillmentGym & { name: string; country?: string | null }) | null | undefined
   return { db, booking, gym }
 }
 
@@ -60,7 +62,7 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
       fulfillment: {
         manualGym,
         canConfirmGym,
-        canContactGym: canConfirmGym && currentDates && booking.status !== 'completed',
+        canContactGym: manualGym && canContactGymForBooking(booking.status, booking.gym_confirmed_at),
         stripeStatus,
         // A claimed gym can still need a manual payout; don't record one when a payout rail is ready.
         manualPayout: !!gym && !hasConfiguredGymPayout(gym),
@@ -78,7 +80,7 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   if (!auth.ok) return auth.response
   const body = await request.json().catch(() => null)
   const action = body?.action
-  if (action !== 'confirm_gym' && action !== 'record_payout') {
+  if (action !== 'confirm_gym' && action !== 'record_payout' && action !== 'save_gym_phone') {
     return NextResponse.json({ error: 'Unknown booking action' }, { status: 400 })
   }
 
@@ -106,6 +108,18 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
       if (error) throw error
       if (!updated) return NextResponse.json({ error: 'Booking changed. Refresh and review it first.' }, { status: 409 })
       return NextResponse.json({ success: true })
+    }
+
+    if (action === 'save_gym_phone') {
+      const phone = gymWhatsAppNumber(typeof body?.phone === 'string' ? body.phone : '', gym.country)
+      if (!phone) {
+        return NextResponse.json({ error: 'Enter the gym WhatsApp number with its country code.' }, { status: 400 })
+      }
+      const { error } = await db.from('gyms')
+        .update({ public_contact_phone: `+${phone}`, updated_at: now })
+        .eq('id', booking.gym_id)
+      if (error) throw error
+      return NextResponse.json({ success: true, phone })
     }
 
     if (booking.gym_confirmed_at) return NextResponse.json({ success: true, already_confirmed: true })
