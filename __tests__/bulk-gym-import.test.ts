@@ -106,6 +106,7 @@ describe('duplicate detection', () => {
         city: 'Chiang Mai',
         country: 'Thailand',
         google_maps_link: 'https://google.com/maps?place_id=ABC&utm_medium=email',
+        gym_id: null,
       },
       catalog,
     )
@@ -138,6 +139,9 @@ describe('resolutionValidForRow', () => {
     country: 'Thailand',
     google_maps_link: null,
     public_contact_phone: null,
+    facebook_link: null,
+    instagram_link: null,
+    gym_id: null,
     disciplines: ['MMA'],
     offers_accommodation: false,
     sports_raw: 'MMA',
@@ -235,5 +239,57 @@ describe('buildParsedRowsFromGrid + attachDuplicates', () => {
     expect(rows[0].offers_accommodation).toBe(false)
     expect(rows[0].public_contact_phone).toBe('+66')
     expect(rows[0].rowIndex).toBe(3)
+  })
+
+  it('reads the outreach sheet headers and does not require sports', () => {
+    const grid = parseCsvRows(
+      [
+        'Gym Name,City,Primary Number,Secondary Number,Email,Secondary Email,FaceBook/Instagram,Accommodation,Sent ,Interest (1-5),Link Sent,Onboarded,Live Data,Stage,Status,Claim Link,Gym ID',
+        'Bangtao Muay Thai & MMA,Phuket,+66 81 234 5678,+66 81 000 0000,gym@example.com,,https://facebook.com/bangtao https://instagram.com/bangtao,Yes,,,,,,, , ,0456041f-7fc0-4be3-a826-dbdbdb4be6b2',
+      ].join('\n'),
+    )
+    const { rows, header_error } = buildParsedRowsFromGrid(grid, 'Thailand')
+    expect(header_error).toBeUndefined()
+    expect(rows[0].errors).toEqual([])
+    expect(rows[0].name).toBe('Bangtao Muay Thai & MMA')
+    expect(rows[0].public_contact_phone).toBe('+66 81 234 5678')
+    expect(rows[0].facebook_link).toBe('https://facebook.com/bangtao')
+    expect(rows[0].instagram_link).toBe('https://instagram.com/bangtao')
+    expect(rows[0].gym_id).toBe('0456041f-7fc0-4be3-a826-dbdbdb4be6b2')
+    expect(rows[0].offers_accommodation).toBe(true)
+  })
+
+  it('uses the secondary number when the primary cell is empty', () => {
+    const grid = parseCsvRows(
+      'Gym Name,City,Primary Number,Secondary Number\nTiger Gym,Bangkok,,0812345678\n',
+    )
+    const { rows, header_error } = buildParsedRowsFromGrid(grid, 'Thailand')
+    expect(header_error).toBeUndefined()
+    expect(rows[0].public_contact_phone).toBe('0812345678')
+  })
+
+  it('matches an existing gym by unique name when city spelling differs', () => {
+    const catalog: BulkGymCatalogEntry[] = [
+      toCatalogEntry({
+        id: 'g1',
+        name: 'Tiger Gym',
+        city: 'Bangkok',
+        country: 'Thailand',
+        google_maps_link: null,
+        disciplines: ['MMA'],
+        verification_status: 'draft',
+      }),
+    ]
+    const m = findDuplicateMatches(
+      {
+        name: 'Tiger Gym',
+        city: 'Krung Thep',
+        country: 'Thailand',
+        google_maps_link: null,
+      },
+      catalog,
+    )
+    expect(m).toHaveLength(1)
+    expect(m[0].tier).toBe('name')
   })
 })

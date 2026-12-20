@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/auth/require-admin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidateGymCache } from '@/lib/seo/revalidate-gym'
+import { gymWhatsAppNumber } from '@/lib/bookings/manual-gym-fulfillment'
 import {
   attachDuplicates,
   buildParsedRowsFromGrid,
@@ -183,9 +184,12 @@ export async function POST(request: NextRequest) {
     disciplines: row.disciplines,
     offers_accommodation: row.offers_accommodation,
     google_maps_link: row.google_maps_link,
-    public_contact_phone: row.public_contact_phone,
-    instagram_link: null as string | null,
-    facebook_link: null as string | null,
+    public_contact_phone: (() => {
+      const phone = gymWhatsAppNumber(row.public_contact_phone, row.country)
+      return phone ? `+${phone}` : row.public_contact_phone
+    })(),
+    instagram_link: row.instagram_link,
+    facebook_link: row.facebook_link,
     amenities: {} as Record<string, unknown>,
     status: 'pending' as const,
     verification_status: 'draft' as const,
@@ -209,19 +213,34 @@ export async function POST(request: NextRequest) {
         continue
       }
       if (res.action === 'update' && res.existing_gym_id) {
-        const { error: upErr } = await admin
+        const { data: existing, error: existingErr } = await admin
           .from('gyms')
-          .update({
-            name: row.name,
-            address: row.address,
-            city: row.city,
-            country: row.country,
-            google_maps_link: row.google_maps_link,
-            public_contact_phone: row.public_contact_phone,
-            disciplines: row.disciplines,
-            offers_accommodation: row.offers_accommodation,
-          })
+          .select('id, name, address, city, country, google_maps_link, public_contact_phone, facebook_link, instagram_link, disciplines, offers_accommodation')
           .eq('id', res.existing_gym_id)
+          .maybeSingle()
+        if (existingErr || !existing) {
+          await rollbackCreates()
+          return NextResponse.json({ error: existingErr?.message || 'Existing gym not found' }, { status: 500 })
+        }
+
+        const patch: Record<string, unknown> = {}
+        if (row.name && row.name !== existing.name && !existing.name) patch.name = row.name
+        if (row.address && !existing.address) patch.address = row.address
+        if (row.city && !existing.city) patch.city = row.city
+        if (row.country && !existing.country) patch.country = row.country
+        if (row.google_maps_link && !existing.google_maps_link) patch.google_maps_link = row.google_maps_link
+        if (row.public_contact_phone && !existing.public_contact_phone) {
+          const phone = gymWhatsAppNumber(row.public_contact_phone, existing.country || row.country)
+          if (phone) patch.public_contact_phone = `+${phone}`
+        }
+        if (row.facebook_link && !existing.facebook_link) patch.facebook_link = row.facebook_link
+        if (row.instagram_link && !existing.instagram_link) patch.instagram_link = row.instagram_link
+        if (row.disciplines.length && !(existing.disciplines || []).length) patch.disciplines = row.disciplines
+        if (row.offers_accommodation && !existing.offers_accommodation) patch.offers_accommodation = true
+
+        const { error: upErr } = Object.keys(patch).length
+          ? await admin.from('gyms').update(patch).eq('id', res.existing_gym_id)
+          : { error: null }
 
         if (upErr) {
           await rollbackCreates()

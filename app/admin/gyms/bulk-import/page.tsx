@@ -30,7 +30,15 @@ function defaultResolutions(rows: BulkImportParsedRow[]): Record<number, BulkImp
   const m: Record<number, BulkImportRowResolution> = {}
   for (const r of rows) {
     if (r.errors.length > 0) continue
-    if (r.duplicate_matches.length > 0) continue
+    if (r.duplicate_matches.length === 1) {
+      m[r.rowIndex] = {
+        row_index: r.rowIndex,
+        action: 'update',
+        existing_gym_id: r.duplicate_matches[0].gym.id,
+      }
+      continue
+    }
+    if (r.duplicate_matches.length > 1) continue
     m[r.rowIndex] = { row_index: r.rowIndex, action: 'create' }
   }
   return m
@@ -247,8 +255,11 @@ export default function AdminBulkGymImportPage() {
           <span className="font-medium">name</span>, <span className="font-medium">address</span>,{' '}
           <span className="font-medium">city</span>, <span className="font-medium">sports</span>,{' '}
           <span className="font-medium">accommodation</span> (Yes/No → listing flag), plus optional maps URL and{' '}
-          <span className="font-medium">country</span> or the default below. A <span className="font-medium">Phone / WhatsApp</span> column is saved on the listing. Other extra columns (rating, website,
-          …) are ignored. A Python <span className="font-mono text-xs">all_gyms=[...]</span> list is not supported —
+          <span className="font-medium">country</span> or the default below. Outreach sheets also work:{' '}
+          <span className="font-medium">Gym Name</span>, <span className="font-medium">City</span>,{' '}
+          <span className="font-medium">Primary Number</span>, <span className="font-medium">Secondary Number</span>,{' '}
+          <span className="font-medium">FaceBook/Instagram</span>, and <span className="font-medium">Gym ID</span>.
+          If the gym is already on the site, import fills in a missing WhatsApp number and other blank contact fields. A Python <span className="font-mono text-xs">all_gyms=[...]</span> list is not supported —
           export to Excel or CSV first.
         </p>
         <div className="mt-4 flex flex-wrap gap-3">
@@ -390,7 +401,7 @@ export default function AdminBulkGymImportPage() {
           <CardContent className="space-y-3 text-sm text-stone-600">
             <ol className="list-decimal space-y-2 pl-4">
               <li>Run preview — parse errors show in the table.</li>
-              <li>Resolve duplicates — open each flagged row and choose skip, update, or add anyway.</li>
+              <li>Existing gyms are matched by Gym ID, then name and city. One match is set to update missing info.</li>
               <li>Commit — uses a batch id so double-clicks do not duplicate.</li>
             </ol>
             {stats && (
@@ -402,7 +413,7 @@ export default function AdminBulkGymImportPage() {
                   Parse errors: <span className="font-semibold">{stats.with_errors}</span>
                 </p>
                 <p>
-                  Duplicate warnings: <span className="font-semibold">{stats.with_duplicates}</span>
+                  Existing gyms: <span className="font-semibold">{stats.with_duplicates}</span>
                 </p>
                 <p>
                   Ready to create as-is: <span className="font-semibold">{stats.ready}</span>
@@ -443,7 +454,7 @@ export default function AdminBulkGymImportPage() {
                   <th className="py-2 pr-3">Name</th>
                   <th className="py-2 pr-3">City</th>
                   <th className="py-2 pr-3">Country</th>
-                  <th className="py-2 pr-3">Maps</th>
+                  <th className="py-2 pr-3">WhatsApp</th>
                   <th className="py-2 pr-3">Sports</th>
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2">Action</th>
@@ -461,14 +472,14 @@ export default function AdminBulkGymImportPage() {
                       <td className="py-2 pr-3">{r.city}</td>
                       <td className="py-2 pr-3">{r.country}</td>
                       <td className="max-w-[140px] truncate py-2 pr-3 text-xs text-stone-600">
-                        {r.google_maps_link || '—'}
+                        {r.public_contact_phone || '—'}
                       </td>
                       <td className="py-2 pr-3 text-xs">{r.disciplines.join(', ')}</td>
                       <td className="py-2 pr-3">
                         {err ? (
                           <span className="text-red-700">{r.errors.join(' · ')}</span>
                         ) : dup ? (
-                          <span className="text-amber-800">Duplicate ({r.duplicate_matches[0]?.tier})</span>
+                          <span className="text-amber-800">Existing gym ({r.duplicate_matches[0]?.tier})</span>
                         ) : (
                           <span className="text-emerald-800">OK</span>
                         )}
@@ -511,8 +522,7 @@ export default function AdminBulkGymImportPage() {
               <DialogHeader>
                 <DialogTitle>Possible duplicate — row {modalRow.rowIndex}</DialogTitle>
                 <DialogDescription>
-                  Compare the spreadsheet row with the existing gym. Updating overwrites name, address, city, country,
-                  Google Maps link, disciplines, and the accommodation flag on the existing listing.
+                  Compare the spreadsheet row with the existing gym. Updating fills in missing details such as the WhatsApp number, and leaves existing listing info in place.
                 </DialogDescription>
               </DialogHeader>
               <div className="mt-4 grid gap-4 md:grid-cols-2">

@@ -205,12 +205,6 @@ export default function AdminGymsPage() {
             Bulk import
           </Link>
           <Link
-            href="/admin/gyms/whatsapp-import"
-            className="inline-flex items-center gap-1.5 rounded-full border border-stone-200 bg-white px-3 py-1.5 text-sm font-medium text-stone-800 hover:bg-stone-50"
-          >
-            WhatsApp numbers
-          </Link>
-          <Link
             href={ADMIN_CREATE_GYM_ONBOARDING_HREF}
             className="inline-flex items-center gap-1.5 rounded-full bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
           >

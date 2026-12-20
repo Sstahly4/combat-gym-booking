@@ -4,6 +4,7 @@
  */
 import countries from 'i18n-iso-countries'
 import enLocale from 'i18n-iso-countries/langs/en.json'
+import { gymWhatsAppNumber } from '@/lib/bookings/manual-gym-fulfillment'
 
 countries.registerLocale(enLocale)
 
@@ -49,7 +50,7 @@ const TRACKING_QUERY_PARAMS = new Set([
   '_ga',
 ])
 
-export type BulkDuplicateTier = 'maps' | 'identity'
+export type BulkDuplicateTier = 'id' | 'maps' | 'identity' | 'name'
 
 export interface BulkGymDuplicateGym {
   id: string
@@ -84,6 +85,9 @@ export interface BulkImportParsedRow {
   country: string
   google_maps_link: string | null
   public_contact_phone: string | null
+  facebook_link: string | null
+  instagram_link: string | null
+  gym_id: string | null
   disciplines: string[]
   /** From an accommodation / stays column (Yes/No), else false. */
   offers_accommodation: boolean
@@ -192,13 +196,18 @@ function gymToDuplicateShape(g: BulkGymCatalogEntry): BulkGymDuplicateGym {
 }
 
 export function findDuplicateMatches(
-  parsed: Pick<BulkImportParsedRow, 'name' | 'city' | 'country' | 'google_maps_link'>,
+  parsed: Pick<BulkImportParsedRow, 'name' | 'city' | 'country' | 'google_maps_link'> & { gym_id?: string | null },
   catalog: BulkGymCatalogEntry[],
 ): Array<{ tier: BulkDuplicateTier; gym: BulkGymDuplicateGym }> {
   const rowMaps = normalizeGoogleMapsFingerprint(parsed.google_maps_link)
   const rowId = identityFingerprint(parsed.name, parsed.city, parsed.country)
   const seen = new Set<string>()
   const out: Array<{ tier: BulkDuplicateTier; gym: BulkGymDuplicateGym }> = []
+
+  if (parsed.gym_id) {
+    const byId = catalog.find((g) => g.id === parsed.gym_id)
+    if (byId) return [{ tier: 'id', gym: gymToDuplicateShape(byId) }]
+  }
 
   if (rowMaps) {
     for (const g of catalog) {
@@ -218,6 +227,12 @@ export function findDuplicateMatches(
     if (seen.has(g.id)) continue
     seen.add(g.id)
     out.push({ tier: 'identity', gym: gymToDuplicateShape(g) })
+  }
+  if (out.length) return out
+
+  const nameMatches = catalog.filter((g) => normalizeWhitespace(g.name).toLowerCase() === nameKey)
+  if (nameMatches.length === 1) {
+    return [{ tier: 'name', gym: gymToDuplicateShape(nameMatches[0]) }]
   }
   return out
 }
@@ -410,9 +425,29 @@ export function resolveHeaderIndices(headerRow: string[]) {
       'whatsapp number',
       'phone / whatsapp',
       'phone/whatsapp',
+      'primary number',
+      'primary phone',
+      'primary whatsapp',
       'mobile',
       'contact phone',
     ]),
+    secondary_phone: pickColumnIndex(headers, [
+      'secondary number',
+      'secondary phone',
+      'secondary whatsapp',
+      'backup number',
+    ]),
+    gym_id: pickColumnIndex(headers, ['gym id', 'gym_id', 'id']),
+    social: pickColumnIndex(headers, [
+      'facebook/instagram',
+      'facebook / instagram',
+      'facebook',
+      'instagram',
+      'social',
+      'social links',
+    ]),
+    facebook: pickColumnIndex(headers, ['facebook', 'facebook link', 'facebook_link']),
+    instagram: pickColumnIndex(headers, ['instagram', 'instagram link', 'instagram_link']),
   }
 }
 
@@ -434,12 +469,30 @@ function padRowToHeaderWidth(row: string[] | undefined, headerLen: number): stri
   return cells
 }
 
+function socialUrl(raw: string, host: 'facebook' | 'instagram'): string | null {
+  const text = raw.trim()
+  if (!text) return null
+  const match = text.match(new RegExp(`(?:https?:\\/\\/)?(?:www\\.)?${host}\\.com\\/[^\\s,]+`, 'i'))
+  if (!match) return null
+  return /^https?:\/\//i.test(match[0]) ? match[0] : `https://${match[0]}`
+}
+
 function parseYesNoLoose(raw: string): boolean | null {
   const t = raw.trim().toLowerCase()
   if (!t) return null
   if (['yes', 'y', 'true', '1', 'on'].includes(t)) return true
   if (['no', 'n', 'false', '0', 'off'].includes(t)) return false
+  if (/\byes\b/.test(t) || t.includes('available') || t.includes('on site') || t.includes('onsite')) return true
+  if (/\bno\b/.test(t) || t.includes('none')) return false
   return null
+}
+
+function firstUsablePhone(primary: string, secondary: string, country: string): string | null {
+  const candidates = [primary, secondary].map((s) => s.trim()).filter(Boolean)
+  for (const candidate of candidates) {
+    if (gymWhatsAppNumber(candidate, country)) return candidate
+  }
+  return candidates[0] ?? null
 }
 
 export function buildParsedRowsFromGrid(
@@ -495,8 +548,18 @@ export function buildParsedRowsFromGrid(
     const mapsRaw = idx.google_maps_link === -1 ? '' : (line[idx.google_maps_link] ?? '').trim()
     const google_maps_link = mapsRaw ? mapsRaw : null
     const phoneRaw = idx.phone === -1 ? '' : (line[idx.phone] ?? '').trim()
-    const public_contact_phone = phoneRaw ? phoneRaw : null
+    const secondaryPhoneRaw = idx.secondary_phone === -1 ? '' : (line[idx.secondary_phone] ?? '').trim()
+    const gymIdRaw = idx.gym_id === -1 ? '' : (line[idx.gym_id] ?? '').trim()
+    const gym_id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(gymIdRaw)
+      ? gymIdRaw
+      : null
+    const socialRaw = idx.social === -1 ? '' : (line[idx.social] ?? '').trim()
+    const facebookRaw = idx.facebook === -1 ? '' : (line[idx.facebook] ?? '').trim()
+    const instagramRaw = idx.instagram === -1 ? '' : (line[idx.instagram] ?? '').trim()
+    const facebook_link = socialUrl(facebookRaw || socialRaw, 'facebook')
+    const instagram_link = socialUrl(instagramRaw || socialRaw, 'instagram')
     const countryCell = idx.country === -1 ? '' : (line[idx.country] ?? '').trim()
+    const public_contact_phone = firstUsablePhone(phoneRaw, secondaryPhoneRaw, countryCell || defaultNorm.country)
     const sportsRaw = idx.disciplines === -1 ? '' : (line[idx.disciplines] ?? '').trim()
     const addressRaw = idx.address === -1 ? '' : (line[idx.address] ?? '').trim()
     const address = addressRaw ? normalizeWhitespace(addressRaw) : null
@@ -521,20 +584,14 @@ export function buildParsedRowsFromGrid(
     if (unknown_tokens.length) {
       errors.push(`Unknown sport tokens (map or remove): ${unknown_tokens.join(', ')}`)
     }
-    if (disciplines.length === 0 && !sportsRaw.trim()) {
+    if (idx.disciplines !== -1 && disciplines.length === 0 && !sportsRaw.trim()) {
       errors.push('Sports / disciplines cell is empty.')
     }
 
     let offers_accommodation = false
     if (accommodationRaw) {
       const yn = parseYesNoLoose(accommodationRaw)
-      if (yn === null) {
-        errors.push(
-          `Invalid accommodation value "${accommodationRaw}" — use Yes/No (or leave blank for No).`,
-        )
-      } else {
-        offers_accommodation = yn
-      }
+      if (yn !== null) offers_accommodation = yn
     }
 
     rows.push({
@@ -545,6 +602,9 @@ export function buildParsedRowsFromGrid(
       country,
       google_maps_link,
       public_contact_phone,
+      facebook_link,
+      instagram_link,
+      gym_id,
       disciplines,
       offers_accommodation,
       sports_raw: sportsRaw,
@@ -570,6 +630,7 @@ export function attachDuplicates(
             city: row.city,
             country: row.country,
             google_maps_link: row.google_maps_link,
+            gym_id: row.gym_id,
           },
           catalog,
         ),
