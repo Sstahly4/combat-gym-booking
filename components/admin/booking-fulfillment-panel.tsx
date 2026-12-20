@@ -18,6 +18,7 @@ export type AdminBookingDetails = Booking & {
     manualGym: boolean
     canConfirmGym: boolean
     canContactGym: boolean
+    responseUrl?: string | null
     stripeStatus: string | null
     manualPayout: boolean
     feeRate: number
@@ -62,6 +63,7 @@ export function BookingFulfillmentPanel({ booking, disabled, onUpdated }: Props)
     variantName: booking.variant?.name,
     discipline: booking.discipline,
     trainingTier: booking.package?.type === 'accommodation' ? null : booking.training_tier,
+    responseUrl: fulfillment.responseUrl,
   })
   const whatsappHref = phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : null
 

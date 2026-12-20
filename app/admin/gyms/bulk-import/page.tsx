@@ -247,7 +247,7 @@ export default function AdminBulkGymImportPage() {
           <span className="font-medium">name</span>, <span className="font-medium">address</span>,{' '}
           <span className="font-medium">city</span>, <span className="font-medium">sports</span>,{' '}
           <span className="font-medium">accommodation</span> (Yes/No → listing flag), plus optional maps URL and{' '}
-          <span className="font-medium">country</span> or the default below. Extra columns (rating, phone, website,
+          <span className="font-medium">country</span> or the default below. A <span className="font-medium">Phone / WhatsApp</span> column is saved on the listing. Other extra columns (rating, website,
           …) are ignored. A Python <span className="font-mono text-xs">all_gyms=[...]</span> list is not supported —
           export to Excel or CSV first.
         </p>

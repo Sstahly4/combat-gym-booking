@@ -180,6 +180,7 @@ function EditGymForm() {
   const [googleMapsLink, setGoogleMapsLink] = useState('')
   const [instagramLink, setInstagramLink] = useState('')
   const [facebookLink, setFacebookLink] = useState('')
+  const [whatsappNumber, setWhatsappNumber] = useState('')
   const [disciplines, setDisciplines] = useState<string[]>([])
   const [amenities, setAmenities] = useState<Record<string, boolean>>(() => ({
     ...DEFAULT_GYM_AMENITIES,
@@ -332,6 +333,7 @@ function EditGymForm() {
         googleMapsLink,
         instagramLink,
         facebookLink,
+        whatsappNumber,
         disciplines,
         amenities,
         selectedCountry,
@@ -412,6 +414,10 @@ function EditGymForm() {
         setFacebookLink(formState.facebookLink)
         restoredBasicFieldsFromCache = true
       }
+      if (typeof formState.whatsappNumber === 'string') {
+        setWhatsappNumber(formState.whatsappNumber)
+        restoredBasicFieldsFromCache = true
+      }
 
       // Restore form state
       if (formState.disciplines) setDisciplines(formState.disciplines)
@@ -479,6 +485,7 @@ function EditGymForm() {
     googleMapsLink,
     instagramLink,
     facebookLink,
+    whatsappNumber,
     disciplines,
     amenities,
     selectedCountry,
@@ -687,6 +694,7 @@ function EditGymForm() {
         setGoogleMapsLink((data as { google_maps_link?: string | null }).google_maps_link || '')
         setInstagramLink((data as { instagram_link?: string | null }).instagram_link || '')
         setFacebookLink((data as { facebook_link?: string | null }).facebook_link || '')
+        setWhatsappNumber((data as { public_contact_phone?: string | null }).public_contact_phone || '')
       }
 
       if (!hasCachedState || !restoredBasicFieldsFromCache) {
@@ -1117,6 +1125,7 @@ function EditGymForm() {
       const savedGoogleMapsLink = formFieldValue(formData, 'google_maps_link', googleMapsLink).trim()
       const savedInstagramLink = formFieldValue(formData, 'instagram_link', instagramLink).trim()
       const savedFacebookLink = formFieldValue(formData, 'facebook_link', facebookLink).trim()
+      const savedWhatsappNumber = formFieldValue(formData, 'whatsapp_number', whatsappNumber).trim()
 
       const updates = {
         name: savedName,
@@ -1135,6 +1144,7 @@ function EditGymForm() {
         google_maps_link: savedGoogleMapsLink || null,
         instagram_link: savedInstagramLink || null,
         facebook_link: savedFacebookLink || null,
+        public_contact_phone: savedWhatsappNumber || null,
         opening_hours: { ...openingHours }, // Create new object to avoid readonly issues
         training_schedule: Object.fromEntries(
           Object.entries(trainingSchedule).map(([day, sessions]) => [
@@ -1175,6 +1185,7 @@ function EditGymForm() {
       setGoogleMapsLink(savedGoogleMapsLink)
       setInstagramLink(savedInstagramLink)
       setFacebookLink(savedFacebookLink)
+      setWhatsappNumber(savedWhatsappNumber)
 
       // Persist gallery order in the background; still-uploading photos follow this snapshot.
       void commitGalleryOrderOnSave(gym.id, galleryOrderRef.current)
@@ -1482,6 +1493,20 @@ function EditGymForm() {
                         onChange={(e) => setFacebookLink(e.target.value)}
                         placeholder="https://facebook.com/yourgym"
                       />
+                    </div>
+                    <div className="space-y-2 sm:col-span-2">
+                      <Label htmlFor="whatsapp_number">WhatsApp number</Label>
+                      <Input
+                        id="whatsapp_number"
+                        name="whatsapp_number"
+                        type="tel"
+                        value={whatsappNumber}
+                        onChange={(e) => setWhatsappNumber(e.target.value)}
+                        placeholder="+66 81 234 5678"
+                      />
+                      <p className="text-xs text-gray-500">
+                        Optional. Include the country code. Used to message the gym about bookings.
+                      </p>
                     </div>
                   </div>
                 </GymEditSection>

@@ -183,6 +183,7 @@ export async function POST(request: NextRequest) {
     disciplines: row.disciplines,
     offers_accommodation: row.offers_accommodation,
     google_maps_link: row.google_maps_link,
+    public_contact_phone: row.public_contact_phone,
     instagram_link: null as string | null,
     facebook_link: null as string | null,
     amenities: {} as Record<string, unknown>,
@@ -216,6 +217,7 @@ export async function POST(request: NextRequest) {
             city: row.city,
             country: row.country,
             google_maps_link: row.google_maps_link,
+            public_contact_phone: row.public_contact_phone,
             disciplines: row.disciplines,
             offers_accommodation: row.offers_accommodation,
           })

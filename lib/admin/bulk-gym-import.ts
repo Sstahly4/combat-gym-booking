@@ -83,6 +83,7 @@ export interface BulkImportParsedRow {
   city: string
   country: string
   google_maps_link: string | null
+  public_contact_phone: string | null
   disciplines: string[]
   /** From an accommodation / stays column (Yes/No), else false. */
   offers_accommodation: boolean
@@ -403,6 +404,15 @@ export function resolveHeaderIndices(headerRow: string[]) {
       'stays',
       'lodging',
     ]),
+    phone: pickColumnIndex(headers, [
+      'phone',
+      'whatsapp',
+      'whatsapp number',
+      'phone / whatsapp',
+      'phone/whatsapp',
+      'mobile',
+      'contact phone',
+    ]),
   }
 }
 
@@ -484,6 +494,8 @@ export function buildParsedRowsFromGrid(
     const city = (line[idx.city] ?? '').trim()
     const mapsRaw = idx.google_maps_link === -1 ? '' : (line[idx.google_maps_link] ?? '').trim()
     const google_maps_link = mapsRaw ? mapsRaw : null
+    const phoneRaw = idx.phone === -1 ? '' : (line[idx.phone] ?? '').trim()
+    const public_contact_phone = phoneRaw ? phoneRaw : null
     const countryCell = idx.country === -1 ? '' : (line[idx.country] ?? '').trim()
     const sportsRaw = idx.disciplines === -1 ? '' : (line[idx.disciplines] ?? '').trim()
     const addressRaw = idx.address === -1 ? '' : (line[idx.address] ?? '').trim()
@@ -532,6 +544,7 @@ export function buildParsedRowsFromGrid(
       city: normalizeWhitespace(city),
       country,
       google_maps_link,
+      public_contact_phone,
       disciplines,
       offers_accommodation,
       sports_raw: sportsRaw,

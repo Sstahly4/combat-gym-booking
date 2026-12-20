@@ -6,6 +6,10 @@
       "schedule": "0 3 * * *"
     },
     {
+      "path": "/api/cron/expire-gym-booking-requests",
+      "schedule": "15 3 * * *"
+    },
+    {
       "path": "/api/cron/partner-onboarding-emails",
       "schedule": "45 4 * * *"
     },

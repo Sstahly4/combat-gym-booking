@@ -71,6 +71,8 @@ describe('manual gym booking', () => {
       expect(message).not.toContain(privateValue)
     }
     expect(buildGymBookingMessage({ ...booking, endDate: booking.startDate })).toContain('Date: 2027-01-03')
+    expect(buildGymBookingMessage({ ...booking, responseUrl: 'https://combatstay.com/gym-booking/abc' }))
+      .toContain('https://combatstay.com/gym-booking/abc')
   })
 
   it('grosses up the gym quote against the configured fee on the guest total', () => {

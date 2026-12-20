@@ -137,6 +137,7 @@ describe('resolutionValidForRow', () => {
     city: 'B',
     country: 'Thailand',
     google_maps_link: null,
+    public_contact_phone: null,
     disciplines: ['MMA'],
     offers_accommodation: false,
     sports_raw: 'MMA',
@@ -232,6 +233,7 @@ describe('buildParsedRowsFromGrid + attachDuplicates', () => {
     expect(rows[0].city).toBe('Bangkok')
     expect(rows[0].disciplines).toContain('MMA')
     expect(rows[0].offers_accommodation).toBe(false)
+    expect(rows[0].public_contact_phone).toBe('+66')
     expect(rows[0].rowIndex).toBe(3)
   })
 })

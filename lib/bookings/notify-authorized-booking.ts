@@ -4,6 +4,9 @@ import { sendAdminBookingEmail, sendUserConfirmationEmail } from '@/lib/email'
 import { sendOwnerBookingCreatedEmail } from '@/lib/email-owner-notifications'
 import { recordOwnerNotification } from '@/lib/notifications/owner-notifications'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { mintGymBookingResponseLink } from '@/lib/bookings/gym-booking-response'
+import { sendGymBookingWhatsApp } from '@/lib/whatsapp/send-gym-booking-message'
+import { gymWhatsAppNumber } from '@/lib/bookings/manual-gym-fulfillment'
 
 /** Called only by the checkout request which won the verified card-authorization transition. */
 export async function notifyAuthorizedBooking(input: {
@@ -18,7 +21,7 @@ export async function notifyAuthorizedBooking(input: {
   const { data: bookingRow, error } = await db.from('bookings').select(`
     id, booking_reference, booking_pin, stripe_payment_intent_id, status,
     start_date, end_date, guest_name, guest_email, total_price, platform_fee,
-    gym:gyms(id, name, country, currency, owner_id),
+    gym:gyms(id, name, country, currency, owner_id, public_contact_phone),
     package:packages(name, meal_plan_details),
     variant:package_variants(name)
   `).eq('id', bookingId).single()
@@ -33,6 +36,7 @@ export async function notifyAuthorizedBooking(input: {
     country: string
     currency: string
     owner_id: string | null
+    public_contact_phone: string | null
   }
   if (!gym) throw new Error('Gym not found')
   const pkg = booking.package as unknown as {
@@ -130,6 +134,29 @@ export async function notifyAuthorizedBooking(input: {
   for (const [recipient, result] of [['admin', admin], ['guest', guest], ['owner', owner]] as const) {
     if (result.status === 'rejected' || result.value === false) {
       console.warn(`[booking notifications] ${recipient} notification failed`, bookingId)
+    }
+  }
+
+  if (manualGym && gymWhatsAppNumber(gym.public_contact_phone, gym.country)) {
+    try {
+      const link = await mintGymBookingResponseLink(db, bookingId, appOrigin)
+      if (link) {
+        const sent = await sendGymBookingWhatsApp({
+          phone: gym.public_contact_phone || '',
+          country: gym.country,
+          gymName: gym.name,
+          guestName: booking.guest_name || 'a guest',
+          dates: booking.start_date === booking.end_date
+            ? booking.start_date
+            : `${booking.start_date} to ${booking.end_date}`,
+          responseUrl: link.url,
+        })
+        if (!sent.sent) {
+          console.warn('[booking notifications] gym WhatsApp not sent', bookingId, sent.reason)
+        }
+      }
+    } catch (error) {
+      console.warn('[booking notifications] gym booking link failed', bookingId, error)
     }
   }
 }

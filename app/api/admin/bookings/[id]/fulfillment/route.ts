@@ -15,6 +15,7 @@ import { buildBookingStatusUpdate } from '@/lib/bookings/booking-lifecycle'
 import { sendGymDatesConfirmedEmail } from '@/lib/email'
 import { stripe } from '@/lib/stripe'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { mintGymBookingResponseLink } from '@/lib/bookings/gym-booking-response'
 
 async function loadBooking(id: string) {
   const db = createAdminClient()
@@ -42,11 +43,11 @@ async function readStripeStatus(intentId: string | null) {
   }
 }
 
-export async function GET(_request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   const auth = await requireAdmin()
   if (!auth.ok) return auth.response
   try {
-    const { booking, gym } = await loadBooking(params.id)
+    const { db, booking, gym } = await loadBooking(params.id)
     if (!booking) return NextResponse.json({ error: 'Booking not found' }, { status: 404 })
 
     const manualGym = !!gym && (booking.status === AWAITING_GYM_STATUS || needsManualGymContact(gym))
@@ -57,12 +58,22 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
       ? await readStripeStatus(booking.stripe_payment_intent_id)
       : null
     const canConfirmGym = awaitingGym && canRecordGymConfirmation(booking.status, stripeStatus)
+    const canContactGym = manualGym && canContactGymForBooking(booking.status, booking.gym_confirmed_at)
+    let responseUrl: string | null = null
+    if (canContactGym) {
+      try {
+        responseUrl = (await mintGymBookingResponseLink(db, booking.id, request.nextUrl.origin))?.url ?? null
+      } catch (error) {
+        console.warn('[admin booking fulfillment] response link failed', error)
+      }
+    }
     return NextResponse.json({
       ...booking,
       fulfillment: {
         manualGym,
         canConfirmGym,
-        canContactGym: manualGym && canContactGymForBooking(booking.status, booking.gym_confirmed_at),
+        canContactGym,
+        responseUrl,
         stripeStatus,
         // A claimed gym can still need a manual payout; don't record one when a payout rail is ready.
         manualPayout: !!gym && !hasConfiguredGymPayout(gym),

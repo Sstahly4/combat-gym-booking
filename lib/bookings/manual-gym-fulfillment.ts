@@ -79,6 +79,7 @@ export function buildGymBookingMessage(input: {
   variantName?: string | null
   discipline?: string | null
   trainingTier?: string | null
+  responseUrl?: string | null
 }): string {
   const packageDetails = [input.packageName, input.variantName].map(oneLine).filter(Boolean).join(' — ')
   const training = [
@@ -93,7 +94,9 @@ export function buildGymBookingMessage(input: {
     ...(packageDetails ? [`Package: ${packageDetails}`] : []),
     ...(training ? [`Training: ${training}`] : []),
     '',
-    'Could you confirm availability and your total price for these dates? If you have space, please let me know how to reserve and pay. Thanks!',
+    input.responseUrl
+      ? `Please accept, decline, or suggest other dates here: ${input.responseUrl}`
+      : 'Could you confirm availability and your total price for these dates? If you have space, please let me know how to reserve and pay. Thanks!',
   ].join('\n')
 }
 
