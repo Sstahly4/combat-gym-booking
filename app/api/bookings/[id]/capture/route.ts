@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { getOwnerAccessContext } from '@/lib/auth/owner-guard'
 import { runBookingPaymentCapture } from '@/lib/bookings/run-capture'
 
@@ -55,7 +56,9 @@ export async function POST(
     }
 
     const result = await runBookingPaymentCapture({
-      supabase,
+      // The authorized booking has been checked above. Read the gym's owner
+      // profile with service-role access because profiles are private under RLS.
+      supabase: createAdminClient(),
       bookingId,
       requestOrigin: request.nextUrl.origin,
       force,

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { stripe } from '@/lib/stripe'
 import { sendBookingConfirmedEmail } from '@/lib/email'
+import { AWAITING_GYM_STATUS, needsGymConfirmation, type FulfillmentGym } from '@/lib/bookings/manual-gym-fulfillment'
 import {
   isCaptureDue,
   resolveCancellationPolicy,
@@ -48,7 +49,8 @@ export async function runBookingPaymentCapture(params: {
     .select(
       `
         *,
-        gym:gyms(name, city, country, currency, owner_id, cancellation_policy_tone),
+        gym:gyms(name, city, country, currency, owner_id, is_pre_listed, cancellation_policy_tone,
+          owner:profiles!gyms_owner_id_fkey(role, placeholder_account, claim_password_set)),
         package:packages(name, cancellation_policy_days, includes_meals, meal_plan_details),
         variant:package_variants(name)
       `
@@ -62,7 +64,8 @@ export async function runBookingPaymentCapture(params: {
 
   const b = booking as BookingRow & {
     end_date: string
-    gym: {
+    gym_confirmed_at: string | null
+    gym: FulfillmentGym & {
       name: string
       city: string
       country: string
@@ -81,6 +84,16 @@ export async function runBookingPaymentCapture(params: {
 
   if (b.status === 'paid' || b.status === 'completed') {
     return { ok: true, alreadyCaptured: true }
+  }
+  if (
+    b.status === AWAITING_GYM_STATUS ||
+    (b.status === 'confirmed' && (!b.gym || needsGymConfirmation(b.gym, b.gym_confirmed_at)))
+  ) {
+    return {
+      ok: false,
+      code: 'GYM_CONFIRMATION_REQUIRED',
+      error: 'Record the gym’s confirmation before capturing this payment.',
+    }
   }
   if (b.status !== 'confirmed') {
     return { ok: false, error: 'Invalid booking status' }
@@ -121,21 +134,34 @@ export async function runBookingPaymentCapture(params: {
 
   if (!paymentAlreadyCaptured) {
     try {
-      await stripe.paymentIntents.capture(b.stripe_payment_intent_id)
+      const capture = await stripe.paymentIntents.capture(b.stripe_payment_intent_id)
+      if (capture.status !== 'succeeded') {
+        return { ok: false, error: 'Stripe has not completed this payment yet.' }
+      }
     } catch (captureError: unknown) {
       const code = (captureError as { code?: string }).code
       if (code === 'payment_intent_already_captured') {
         paymentAlreadyCaptured = true
       } else {
-        throw captureError
+        console.error('Error capturing booking payment:', bookingId, captureError)
+        return { ok: false, error: 'Stripe could not capture this payment. Check the card hold before retrying.' }
       }
     }
   }
 
-  await supabase
+  const { data: transitioned, error: transitionError } = await supabase
     .from('bookings')
     .update({ status: 'paid', payment_captured_at: new Date().toISOString() })
     .eq('id', bookingId)
+    .eq('status', 'confirmed')
+    .eq('stripe_payment_intent_id', b.stripe_payment_intent_id)
+    .select('id')
+    .maybeSingle()
+  if (transitionError) {
+    console.error('Payment captured, booking update failed:', bookingId, transitionError)
+    return { ok: false, error: 'Stripe captured the payment, but the booking could not be updated. Sync with Stripe.' }
+  }
+  if (!transitioned) return { ok: true, alreadyCaptured: true }
 
   let cardLast4: string | undefined
   let cardBrand: string | undefined

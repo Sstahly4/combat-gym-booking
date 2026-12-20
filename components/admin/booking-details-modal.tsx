@@ -1,21 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { X, Calendar, User, Mail, Phone, MapPin, CreditCard, Package, Building2, FileText, DollarSign, CheckCircle2, Clock, AlertCircle, RefreshCw } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useState, useEffect, useCallback } from 'react'
+import { Calendar, User, Mail, Phone, MapPin, CreditCard, Package, Building2, FileText, CheckCircle2, AlertCircle, RefreshCw, X } from 'lucide-react'
+import * as Dialog from '@radix-ui/react-dialog'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { Booking, Gym, Package as PackageType, PackageVariant } from '@/lib/types/database'
+import { BookingFulfillmentPanel, type AdminBookingDetails } from '@/components/admin/booking-fulfillment-panel'
 import { bookingStatusDisplayLabel } from '@/lib/bookings/booking-lifecycle'
 import { toCanonicalBookingStatus } from '@/lib/bookings/status-normalization'
 import { useViewerMoneyFormatter } from '@/lib/hooks/use-viewer-money'
-
-interface BookingWithDetails extends Booking {
-  gym?: Gym
-  package?: PackageType
-  variant?: PackageVariant
-}
 
 interface BookingDetailsModalProps {
   bookingId: string | null
@@ -26,7 +20,7 @@ interface BookingDetailsModalProps {
 
 export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: BookingDetailsModalProps) {
   const { formatPrimary, recordedNote } = useViewerMoneyFormatter()
-  const [booking, setBooking] = useState<BookingWithDetails | null>(null)
+  const [booking, setBooking] = useState<AdminBookingDetails | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [capturing, setCapturing] = useState(false)
@@ -36,24 +30,14 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
   const [declining, setDeclining] = useState(false)
   const [recordingManualPaid, setRecordingManualPaid] = useState(false)
 
-  useEffect(() => {
-    if (isOpen && bookingId) {
-      fetchBookingDetails()
-    } else {
-      setBooking(null)
-      setError(null)
-    }
-  }, [isOpen, bookingId])
-
-  const fetchBookingDetails = async (forceRefresh = false) => {
+  const fetchBookingDetails = useCallback(async (inBackground = false) => {
     if (!bookingId) return
 
-    setLoading(true)
+    if (!inBackground) setLoading(true)
     setError(null)
 
     try {
-      // Add cache-busting query param to force fresh data
-      const url = `/api/bookings/${bookingId}${forceRefresh ? `?t=${Date.now()}` : ''}`
+      const url = `/api/admin/bookings/${encodeURIComponent(bookingId)}/fulfillment`
       const response = await fetch(url, {
         cache: 'no-store', // Ensure we get fresh data
         headers: {
@@ -73,7 +57,16 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
     } finally {
       setLoading(false)
     }
-  }
+  }, [bookingId])
+
+  useEffect(() => {
+    if (isOpen && bookingId) {
+      void fetchBookingDetails()
+    } else {
+      setBooking(null)
+      setError(null)
+    }
+  }, [isOpen, bookingId, fetchBookingDetails])
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return 'N/A'
@@ -307,18 +300,29 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
   }
 
   if (!isOpen) return null
+  const actionBusy = accepting || declining || recordingManualPaid || capturing || syncing
+  const isManualGym = booking?.fulfillment.manualGym === true
+  const awaitingManualGym = isManualGym && !booking?.gym_confirmed_at
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="text-2xl flex items-center justify-between">
+    <Dialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose() }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[100] bg-black/50" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[101] max-h-[90svh] w-[calc(100%_-_2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg bg-white p-4 shadow-lg sm:p-6">
+        <header className="relative mb-4 pr-10">
+          <Dialog.Title className="flex flex-wrap items-center justify-between gap-2 text-xl font-semibold sm:text-2xl">
             <span>Booking Details</span>
             {booking && booking.booking_reference && (
               <span className="text-lg font-mono text-gray-600">#{booking.booking_reference}</span>
             )}
-          </DialogTitle>
-        </DialogHeader>
+          </Dialog.Title>
+          <Dialog.Description className="sr-only">Booking status, gym contact, guest details and payment actions.</Dialog.Description>
+          <Dialog.Close asChild>
+            <Button type="button" aria-label="Close booking details" size="icon" variant="ghost" className="absolute -right-2 -top-2">
+              <X className="h-5 w-5" aria-hidden />
+            </Button>
+          </Dialog.Close>
+        </header>
 
         {loading && (
           <div className="py-12 text-center">
@@ -337,12 +341,19 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
 
         {booking && !loading && !error && (
           <div className="space-y-6">
+            <BookingFulfillmentPanel booking={booking} disabled={actionBusy}
+              onUpdated={() => {
+                void fetchBookingDetails(true)
+                onRefresh?.()
+              }} />
             {/* Booking Status */}
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
                   <span>Booking Status</span>
-                  {getStatusBadge(booking.status)}
+                  {awaitingManualGym && booking.fulfillment.canConfirmGym
+                    ? <Badge className="border-amber-200 bg-amber-100 text-amber-900">Awaiting gym</Badge>
+                    : getStatusBadge(booking.status)}
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
@@ -558,11 +569,10 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
               <CardContent className="space-y-3">
                 {(() => {
                   const bookingCanonical = toCanonicalBookingStatus(booking.status)
-                  const adminActionBusy =
-                    accepting || declining || recordingManualPaid || capturing || syncing
+                  const adminActionBusy = actionBusy
                   const showManualPaid =
-                    bookingCanonical === 'pending' ||
-                    (bookingCanonical === 'confirmed' && !booking.stripe_payment_intent_id)
+                    (booking.status === 'pending' || booking.status === 'confirmed') &&
+                    !booking.stripe_payment_intent_id
 
                   return (
                     <>
@@ -600,7 +610,7 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
                 )}
                 {(bookingCanonical === 'pending' || bookingCanonical === 'confirmed') && (
                   <div className="pt-4 border-t space-y-3">
-                    {bookingCanonical === 'pending' && (
+                    {bookingCanonical === 'pending' && !isManualGym && (
                       <>
                         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                           <Button
@@ -647,9 +657,8 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
                       <div className="rounded-md border border-amber-100 bg-amber-50/60 px-3 py-3 space-y-2">
                         <p className="text-xs font-medium text-amber-950">Offline / not in Stripe yet</p>
                         <p className="text-xs text-amber-900/90">
-                          If payment was collected outside the platform (bank transfer, cash) or the gym is not
-                          onboarded on Connect, mark the booking paid here. This clears any draft card hold and emails
-                          the guest the confirmation when we have their address.
+                          Use this only after the gym has confirmed and guest payment was collected outside CombatStay.
+                          It marks the guest payment as received, not a transfer to the gym.
                         </p>
                         <Button
                           onClick={handleRecordManualPayment}
@@ -669,7 +678,7 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
                       </div>
                     )}
 
-                    {booking.stripe_payment_intent_id && bookingCanonical === 'confirmed' && (
+                    {booking.stripe_payment_intent_id && bookingCanonical === 'confirmed' && !awaitingManualGym && (
                       <Button
                         onClick={handleCapturePayment}
                         className="w-full bg-[#003580] hover:bg-[#003580]/90"
@@ -688,6 +697,7 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
                         )}
                       </Button>
                     )}
+                    {booking.stripe_payment_intent_id && !awaitingManualGym ? <>
                     <Button
                       onClick={handleSyncStripe}
                       variant="outline"
@@ -710,6 +720,7 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
                       Sync checks Stripe for a captured charge on this booking&apos;s PaymentIntent and updates the
                       database. Use it when you captured manually in the Stripe Dashboard.
                     </p>
+                    </> : null}
                   </div>
                 )}
                 {(bookingCanonical === 'paid' || bookingCanonical === 'completed') && booking.guest_email && (
@@ -779,9 +790,10 @@ export function BookingDetailsModal({ bookingId, isOpen, onClose, onRefresh }: B
         )}
 
         <div className="flex justify-end pt-4 border-t">
-          <Button onClick={onClose} variant="outline">Close</Button>
+          <Dialog.Close asChild><Button variant="outline">Close</Button></Dialog.Close>
         </div>
-      </DialogContent>
-    </Dialog>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }

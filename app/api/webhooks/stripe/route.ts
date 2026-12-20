@@ -165,10 +165,14 @@ export async function POST(request: NextRequest) {
         updateData.payment_captured_at = new Date().toISOString()
       }
 
-      const { error: updateError } = await supabase
+      const { data: updated, error: updateError } = await supabase
         .from('bookings')
         .update(updateData)
         .eq('id', booking.id)
+        .eq('stripe_payment_intent_id', paymentIntentId)
+        .not('status', 'in', '(paid,completed)')
+        .select('id')
+        .maybeSingle()
 
       if (updateError) {
         console.error('❌ Error updating booking status:', updateError)
@@ -177,6 +181,8 @@ export async function POST(request: NextRequest) {
           { status: 500 }
         )
       }
+
+      if (!updated) return NextResponse.json({ received: true, already_confirmed: true })
 
       console.log(`✅ Booking status updated to paid: ${booking.id}`)
 

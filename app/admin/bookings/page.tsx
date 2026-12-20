@@ -1,8 +1,8 @@
 'use client'
 
 /**
- * Admin → Recent bookings across all gyms (read-only ops view).
- * Linked from the admin navbar activity bell.
+ * Admin → Recent bookings across all gyms.
+ * Activity links and booking alerts open the selected booking's details.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
@@ -19,6 +19,7 @@ import {
   type AdminBookingListFilter,
 } from '@/lib/bookings/admin-booking-filters'
 import { AdminBookingStatusFilter } from '@/components/admin/admin-booking-status-filter'
+import { BookingDetailsModal } from '@/components/admin/booking-details-modal'
 import { bookingStatusDisplayLabel } from '@/lib/bookings/booking-lifecycle'
 import { canonicalBookingStatusLabel, toCanonicalBookingStatus } from '@/lib/bookings/status-normalization'
 import { Button } from '@/components/ui/button'
@@ -143,6 +144,13 @@ export default function AdminBookingsPage() {
     router.replace(qs ? `/admin/bookings?${qs}` : '/admin/bookings')
   }
 
+  const bookingHref = (id: string | null) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (id) params.set('booking_id', id)
+    else params.delete('booking_id')
+    return params.size ? `/admin/bookings?${params}` : '/admin/bookings'
+  }
+
   useEffect(() => {
     if (!highlightId || loading) return
     const el = rowRefs.current[highlightId]
@@ -245,7 +253,11 @@ export default function AdminBookingsPage() {
                           })}
                         </td>
                         <td className="px-3 py-2">
-                          <div className="font-medium text-stone-900">{r.gym_name || '—'}</div>
+                          <Link href={bookingHref(r.id)} scroll={false}
+                            aria-label={`View booking for ${r.guest_name || 'guest'} at ${r.gym_name || 'gym'}`}
+                            className="block font-semibold text-[#003580] hover:underline">
+                            {r.gym_name || 'View booking'}
+                          </Link>
                           <div className="text-xs text-stone-500">
                             {[r.gym_city, r.gym_country].filter(Boolean).join(', ') || r.gym_id.slice(0, 8) + '…'}
                           </div>
@@ -281,7 +293,10 @@ export default function AdminBookingsPage() {
                           {formatMoney(r.platform_fee, r.gym_currency)}
                         </td>
                         <td className="max-w-[10rem] px-3 py-2 font-mono text-[11px] text-stone-700">
-                          <span className="break-all">{r.id}</span>
+                          <Link href={bookingHref(r.id)} scroll={false} className="font-sans font-medium text-[#003580] hover:underline">
+                            View details
+                          </Link>
+                          <span className="block break-all text-stone-500">{r.id}</span>
                         </td>
                       </tr>
                     )
@@ -303,6 +318,15 @@ export default function AdminBookingsPage() {
           </div>
         </CardContent>
       </Card>
+      {highlightId ? (
+        <BookingDetailsModal
+          key={highlightId}
+          bookingId={highlightId}
+          isOpen
+          onClose={() => router.replace(bookingHref(null), { scroll: false })}
+          onRefresh={() => void load(statusFilter)}
+        />
+      ) : null}
     </main>
   )
 }

@@ -362,10 +362,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Owner bell + email and traveler confirmation are sent from
-    // /api/bookings/[id]/notify after the guest completes card authorization
-    // (see confirm-payment). Nothing here — avoids notifying anyone before
-    // "Confirm booking" on the payment step.
+    // Booking alerts are sent by confirm-payment after Stripe authorization.
+    // Creating a draft here must not notify the gym, guest, or admin.
 
     return NextResponse.json({
       booking_id: booking.id,

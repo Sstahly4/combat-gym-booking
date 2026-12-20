@@ -35,31 +35,16 @@ import {
 // ============================================================================
 
 interface AdminBookingEmailData {
+  bookingId: string
   bookingReference: string
-  bookingPin: string
   gymName: string
-  gymCity: string
-  gymCountry: string
-  gymOwnerEmail?: string
-  gymOwnerName?: string
+  manualGym: boolean
   packageName?: string
-  variantName?: string
   startDate: string
   endDate: string
-  duration: number
-  guestName: string
-  guestEmail: string
-  guestPhone?: string
-  discipline: string
-  experienceLevel: string
-  notes?: string
   totalPrice: number
   platformFee: number
   currency: string
-  paymentIntentId: string
-  paymentStatus: string
-  cardLast4?: string
-  cardBrand?: string
 }
 
 interface MealPlanDetails {
@@ -88,6 +73,7 @@ interface UserConfirmationEmailData {
   paymentDate: string
   mealPlanDetails?: MealPlanDetails | null
   magicLink?: string
+  manageLink?: string
 }
 
 interface BookingConfirmedEmailData {
@@ -202,84 +188,96 @@ function referenceStrip(ref: string, pin?: string): string {
 
 export async function sendAdminBookingEmail(data: AdminBookingEmailData): Promise<boolean> {
   const adminEmail = process.env.ADMIN_EMAIL || process.env.NEXT_PUBLIC_ADMIN_EMAIL
-  const dashboardUrl = `${APP_URL()}/admin`
+  if (!adminEmail || !process.env.RESEND_API_KEY) {
+    console.warn('[admin-booking] alert not sent: ADMIN_EMAIL and RESEND_API_KEY are required', data.bookingId)
+    return false
+  }
+  const dashboardUrl = new URL('/admin/bookings', APP_URL())
+  dashboardUrl.searchParams.set('booking_id', data.bookingId)
+  const dates = bookingDateRange(data.startDate, data.endDate)
+  const nextStep = data.manualGym
+    ? 'Contact the gym to confirm availability and price, then record their reply in the booking.'
+    : 'The card is authorized. Open the booking to review it.'
 
   const text = `New booking request — ${data.bookingReference}
 
-Gym:        ${data.gymName} (${data.gymCity}, ${data.gymCountry})
-Owner:      ${data.gymOwnerName || 'N/A'} <${data.gymOwnerEmail || 'N/A'}>
-Package:    ${data.packageName || 'N/A'}${data.variantName ? ` — ${data.variantName}` : ''}
-Dates:      ${formatDate(data.startDate)} → ${formatDate(data.endDate)} (${data.duration} ${data.duration === 1 ? 'day' : 'days'})
+Gym: ${data.gymName}
+Dates: ${dates}
+Package: ${data.packageName || '—'}
+Guest total (authorized, not charged): ${formatMoney(data.totalPrice, data.currency)}
+Platform fee: ${formatMoney(data.platformFee, data.currency)}
+Gym share: ${formatMoney(data.totalPrice - data.platformFee, data.currency)}
 
-Guest:      ${data.guestName} <${data.guestEmail}>
-Phone:      ${data.guestPhone || 'Not provided'}
-Discipline: ${data.discipline} (${data.experienceLevel})
-${data.notes ? `Notes:      ${data.notes}\n` : ''}
-Total:      ${formatMoney(data.totalPrice, data.currency)}
-Platform:   ${formatMoney(data.platformFee, data.currency)}
-Payout:     ${formatMoney(data.totalPrice - data.platformFee, data.currency)}
-Status:     ${data.paymentStatus}
-PI:         ${data.paymentIntentId}
-PIN:        ${data.bookingPin}
-
-Open: ${dashboardUrl}
+${nextStep}
+Open booking: ${dashboardUrl}
 `
 
   const innerHtml = [
-    heading(`New booking request`),
-    paragraph(
-      `<strong>${escape(data.guestName)}</strong> just requested <strong>${escape(data.gymName)}</strong> in ${escape(data.gymCity)}, ${escape(data.gymCountry)}. Review and action below.`,
-    ),
-    referenceStrip(data.bookingReference, data.bookingPin),
+    heading(data.manualGym ? 'New booking: gym needs confirmation' : 'New booking request'),
+    paragraph(escape(nextStep)),
+    referenceStrip(data.bookingReference),
     panel(
-      uppercaseLabel('Booking') +
-        detailRows([
-          { label: 'Dates', value: `${escape(formatDate(data.startDate))} → ${escape(formatDate(data.endDate))} <span style="color:${BRAND.metaText};">(${data.duration} ${data.duration === 1 ? 'day' : 'days'})</span>` },
-          { label: 'Package', value: escape(`${data.packageName || '—'}${data.variantName ? ` — ${data.variantName}` : ''}`) },
-          { label: 'Discipline', value: `${escape(data.discipline)} <span style="color:${BRAND.metaText};">(${escape(data.experienceLevel)})</span>` },
-          ...(data.notes ? [{ label: 'Notes', value: escape(data.notes) }] : []),
-        ]),
+      detailRows([
+        { label: 'Gym', value: escape(data.gymName) },
+        { label: 'Dates', value: escape(dates) },
+        { label: 'Package', value: escape(data.packageName || '—') },
+        { label: 'Authorized total', value: escape(formatMoney(data.totalPrice, data.currency)) },
+        { label: 'Platform fee', value: escape(formatMoney(data.platformFee, data.currency)) },
+        { label: 'Gym share', value: escape(formatMoney(data.totalPrice - data.platformFee, data.currency)) },
+      ]),
     ),
-    panel(
-      uppercaseLabel('Gym & Guest') +
-        detailRows([
-          { label: 'Gym', value: `${escape(data.gymName)}<br/><span style="color:${BRAND.metaText};">${escape(data.gymCity)}, ${escape(data.gymCountry)}</span>` },
-          { label: 'Owner', value: `${escape(data.gymOwnerName || 'N/A')}<br/><a href="mailto:${escape(data.gymOwnerEmail || '')}" style="color:${BRAND.linkColor};text-decoration:none;">${escape(data.gymOwnerEmail || 'N/A')}</a>` },
-          { label: 'Guest', value: `${escape(data.guestName)}<br/><a href="mailto:${escape(data.guestEmail)}" style="color:${BRAND.linkColor};text-decoration:none;">${escape(data.guestEmail)}</a>${data.guestPhone ? ` · ${escape(data.guestPhone)}` : ''}` },
-        ]),
-    ),
-    panel(
-      uppercaseLabel('Payment') +
-        detailRows([
-          { label: 'Total', value: escape(formatMoney(data.totalPrice, data.currency)) },
-          { label: 'Platform fee', value: escape(formatMoney(data.platformFee, data.currency)) },
-          { label: 'Gym payout', value: escape(formatMoney(data.totalPrice - data.platformFee, data.currency)) },
-          { label: 'Status', value: escape(data.paymentStatus) },
-          { label: 'Payment intent', value: `<span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;">${escape(data.paymentIntentId)}</span>` },
-          ...(data.cardLast4 ? [{ label: 'Card', value: escape(`${data.cardBrand || 'Card'} •••• ${data.cardLast4}`) }] : []),
-        ]),
-    ),
-    primaryButton(dashboardUrl, 'Open admin dashboard'),
+    primaryButton(dashboardUrl.toString(), 'Open booking'),
   ].join('')
 
   const html = renderEmail({
     eyebrow: 'Admin · new booking',
     title: `New booking — ${data.bookingReference}`,
-    preheader: `${data.guestName} requested ${data.gymName}, ${formatDate(data.startDate)}.`,
+    preheader: nextStep,
     innerHtml,
   })
 
-  if (!adminEmail) {
-    console.warn('⚠️  ADMIN_EMAIL not set; logging admin email to console only.')
-    console.log(`\n📧 [admin-booking]\n${text}\n`)
-    return true
-  }
   return sendEmail({
     to: adminEmail,
-    subject: `New booking — ${data.bookingReference} · ${data.gymName}`,
+    subject: `${data.manualGym ? 'Action needed: new booking' : 'New booking'} — ${data.bookingReference} · ${data.gymName}`,
     html,
     text,
     tag: 'admin-booking',
+  })
+}
+
+function bookingDateRange(startDate: string, endDate: string): string {
+  return startDate === endDate
+    ? formatDate(startDate)
+    : `${formatDate(startDate)} to ${formatDate(endDate)}`
+}
+
+export async function sendGymDatesConfirmedEmail(data: {
+  bookingReference: string
+  guestEmail: string
+  gymName: string
+  startDate: string
+  endDate: string
+}): Promise<boolean> {
+  if (!process.env.RESEND_API_KEY) return false
+  const dates = bookingDateRange(data.startDate, data.endDate)
+  const title = `${data.gymName} confirmed your dates`
+  const nextStep = 'Your gym has accepted your booking. We’ll send your receipt and arrival details once payment is captured.'
+  return sendEmail({
+    to: data.guestEmail,
+    subject: `${title} · ${data.bookingReference}`,
+    html: renderEmail({
+      eyebrow: 'Booking update',
+      title,
+      preheader: nextStep,
+      innerHtml: [
+        heading(escape(title)),
+        referenceStrip(data.bookingReference),
+        paragraph(`Dates: ${escape(dates)}`),
+        paragraph(nextStep),
+      ].join(''),
+    }),
+    text: `${title}\nReference: ${data.bookingReference}\nDates: ${dates}\n\n${nextStep}`,
+    tag: 'gym-dates-confirmed',
   })
 }
 
@@ -289,14 +287,15 @@ Open: ${dashboardUrl}
 
 export async function sendUserConfirmationEmail(data: UserConfirmationEmailData): Promise<boolean> {
   const firstName = data.guestName.split(' ')[0] || data.guestName
+  const bookingLink = data.magicLink || data.manageLink
   const innerHtml = [
-    heading(`Thanks, ${escape(firstName)} — here is your booking confirmation`),
+    heading(`Thanks, ${escape(firstName)} — we received your booking request`),
     paragraph(
-      `Below is everything you need for your stay at <strong>${escape(data.gymName)}</strong> in ${escape(data.gymCountry)}. ${escape(data.gymName)} will confirm your dates shortly — <strong>we only capture payment after they accept your booking.</strong> Until then, a hold may appear on your card for the amount shown.`,
+      `We’re checking your dates with <strong>${escape(data.gymName)}</strong> in ${escape(data.gymCountry)}. <strong>Your booking is not confirmed yet and you haven’t been charged.</strong> A hold may appear on your card for the amount shown.`,
     ),
     referenceStrip(data.bookingReference, data.bookingPin),
-    ...(data.magicLink
-      ? [primaryButton(data.magicLink, 'Manage your booking')]
+    ...(bookingLink
+      ? [primaryButton(bookingLink, data.magicLink ? 'Manage your booking' : 'Sign in to view bookings')]
       : []),
     panel(
       reservationSummary({
@@ -320,7 +319,7 @@ export async function sendUserConfirmationEmail(data: UserConfirmationEmailData)
     divider(),
     sectionLabel('What happens next'),
     numberedList([
-      `${escape(data.gymName)} confirms your dates — usually within 24–48 hours.`,
+      `We’ll email you when ${escape(data.gymName)} confirms your dates.`,
       `If they confirm, we capture payment and email you a paid confirmation with arrival details.`,
       `If they can't accommodate you, the hold is released and we'll help you find alternatives.`,
     ]),
@@ -332,18 +331,18 @@ export async function sendUserConfirmationEmail(data: UserConfirmationEmailData)
   ].join('')
 
   const html = renderEmail({
-    eyebrow: 'Booking confirmation',
-    title: `Your stay at ${data.gymName} · ${data.bookingReference}`,
-    preheader: `Confirmation number ${data.bookingReference}. ${data.gymName} will confirm your dates shortly.`,
+    eyebrow: 'Booking request',
+    title: `Booking request received · ${data.gymName} · ${data.bookingReference}`,
+    preheader: `Reference ${data.bookingReference}. Waiting for ${data.gymName} to confirm.`,
     innerHtml,
   })
 
-  const text = `Thanks ${data.guestName} — here is your booking confirmation.
+  const text = `Thanks ${data.guestName} — we received your booking request.
 
 Reference: ${data.bookingReference}
 PIN: ${data.bookingPin} (keep private)
 
-${data.gymName} will confirm your dates shortly. We only capture payment after they accept your booking; a hold may appear on your card for the total below until then.
+Your booking is not confirmed yet. We're checking your dates with ${data.gymName}. A hold may appear on your card, but you haven't been charged.
 
 Check-in:  ${formatDate(data.startDate)} (14:00–23:00)
 Check-out: ${formatDate(data.endDate)} (until 10:00)
@@ -352,16 +351,16 @@ Guest:     ${data.guestName}
 Meal plan: ${formatMealPlan(data.mealPlanDetails)}
 ${data.cardLast4 ? `Card:      ${data.cardBrand || 'Card'} •••• ${data.cardLast4}\n` : ''}
 What happens next:
- 1. ${data.gymName} confirms your dates (usually within 24–48 hours).
+ 1. We'll email you when ${data.gymName} confirms your dates.
  2. If they confirm, we capture payment and send a paid confirmation.
  3. If they can't accommodate you, the hold is released — no charge.
-${data.magicLink ? `\nManage your booking: ${data.magicLink}\n` : ''}
+${bookingLink ? `\nView your booking: ${bookingLink}\n` : ''}
 Keep your PIN private — it can be used to modify or cancel the booking.
 `
 
   return sendEmail({
     to: data.guestEmail,
-    subject: `Your stay at ${data.gymName} · ${data.bookingReference}`,
+    subject: `Booking request received · ${data.gymName} · ${data.bookingReference}`,
     html,
     text,
     tag: 'guest-request-received',

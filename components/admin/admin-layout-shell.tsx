@@ -106,7 +106,10 @@ export function AdminLayoutShell({ children }: { children: React.ReactNode }) {
           You need to be signed in as an admin to use this dashboard.
         </p>
         <button
-          onClick={() => router.push('/auth/signin?redirect=/admin')}
+          onClick={() => {
+            const redirect = `${window.location.pathname}${window.location.search}`
+            router.push(`/auth/signin?${new URLSearchParams({ redirect })}`)
+          }}
           className="mt-6 rounded-full bg-stone-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-stone-800"
         >
           Sign in

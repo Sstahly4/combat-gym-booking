@@ -108,6 +108,16 @@ Then commit both the script changes (if any) and the updated files in `public/ho
 4. Owner accepts → Payment captured → Funds transferred to gym (minus platform fee)
 5. Owner declines → PaymentIntent cancelled → Funds released
 
+### Admin bookings for unclaimed gyms
+
+1. In **Admin → Bookings**, open the booking from the list or from its email alert. Alerts are sent when Stripe verifies a card hold, not when someone starts checkout.
+2. Open the prefilled WhatsApp message using the gym’s public front-desk number, enter a verified number for this message only, or copy the draft into the gym’s existing chat. The message asks for dates and a quote on the guest’s behalf. Verify the number and send it yourself; the claim-link outreach bot is separate.
+3. Compare the gym’s quote against the **Booked gym share**. For future prices, divide the gym’s rate by `1 − PLATFORM_COMMISSION_RATE`: a THB 850 gym rate needs a THB 1,000 guest price at a 15% fee. Editing a package’s prices doesn’t reprice an existing booking or card hold.
+4. Once the gym accepts, **Record gym confirmation** sends the guest a dates-confirmed email. Capture still follows the booking’s cancellation policy and depends on a valid card hold. If the hold has expired, resolve payment before confirming.
+5. If the gym has no configured payout rail, transfer the agreed amount outside the app after the guest pays, then **Record gym transfer** if it matches the booked gym share. This records the transfer; it does not initiate one.
+
+For phone alerts, set server-side `ADMIN_EMAIL` to an inbox with phone notifications enabled. In production, also configure `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (a sender on a verified Resend domain), and `NEXT_PUBLIC_APP_URL`. To verify delivery end to end, use a test gym and Stripe test checkout, confirm that an abandoned checkout sends nothing, and check that the alert opens the exact booking after sign-in.
+
 ## Project Structure
 
 ```

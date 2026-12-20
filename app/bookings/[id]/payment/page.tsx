@@ -37,6 +37,7 @@ import {
 import Link from 'next/link'
 import { calculatePackagePrice, type PriceBreakdown } from '@/lib/utils'
 import { resolveClientPriceBreakdown } from '@/lib/booking/client-price-breakdown'
+import { rememberCheckoutReceipt } from '@/lib/bookings/checkout-receipt'
 import {
   applyTrainingTierToBreakdown,
 } from '@/lib/booking/price-breakdown-display'
@@ -310,6 +311,7 @@ function CheckoutForm({
         return
       }
 
+      rememberCheckoutReceipt(bookingId, paymentIntent.id)
       router.replace(
         `/bookings/${bookingId}/success?payment_intent=${encodeURIComponent(paymentIntent.id)}&redirect_status=${encodeURIComponent(paymentIntent.status)}`
       )

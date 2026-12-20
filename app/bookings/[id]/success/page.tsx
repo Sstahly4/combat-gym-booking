@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { canonicalBookingStatusLabel, toCanonicalBookingStatus } from '@/lib/bookings/status-normalization'
+import { hasCheckoutReceipt, rememberCheckoutReceipt } from '@/lib/bookings/checkout-receipt'
 
 export default function PaymentSuccessPage() {
   const params = useParams()
@@ -24,6 +25,7 @@ export default function PaymentSuccessPage() {
   const { convertPrice, formatPrice } = useCurrency()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [requestReceived, setRequestReceived] = useState(false)
   const [booking, setBooking] = useState<(Booking & { 
     gym: Gym & { images?: GymImage[] }, 
     package?: Package, 
@@ -52,22 +54,20 @@ export default function PaymentSuccessPage() {
     }
 
     try {
-      console.log('Calling confirm-payment endpoint...')
-      // Update booking status to confirmed (payment authorized, waiting for capture)
-      const response = await fetch(`/api/bookings/${bookingId}/confirm-payment`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payment_intent: paymentIntent }),
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        console.error('Error confirming payment:', data.error || 'Unknown error')
-        setError(data.error || 'Failed to confirm payment. Please contact support.')
-        setLoading(false)
-        return
+      if (!hasCheckoutReceipt(bookingId, paymentIntent)) {
+        const response = await fetch(`/api/bookings/${bookingId}/confirm-payment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payment_intent: paymentIntent }),
+        })
+        if (!response.ok) {
+          const data = await response.json()
+          setError(data.error || 'Failed to confirm payment. Please contact support.')
+          return
+        }
+        rememberCheckoutReceipt(bookingId, paymentIntent)
       }
+      setRequestReceived(true)
 
       // Fetch booking details
       const bookingResponse = await fetch(`/api/bookings/${bookingId}`)
@@ -102,7 +102,6 @@ export default function PaymentSuccessPage() {
         }
       }
 
-      console.log('✅ Payment confirmed successfully, notifications sent')
     } catch (error: any) {
       console.error('Error in verifyPayment:', error)
       setError(error.message || 'An unexpected error occurred')
@@ -170,6 +169,26 @@ export default function PaymentSuccessPage() {
     )
   }
 
+  // Guest account provisioning can make the booking private before this
+  // redirect. Acknowledgment isn't authorization to read the private row.
+  if (requestReceived && !booking) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-10">
+        <Card>
+          <CardHeader><CardTitle>Booking request received</CardTitle></CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-stone-700">
+              Check your email for your booking details and updates from CombatStay. We&apos;ll let you know when the gym confirms your dates.
+            </p>
+            <Link href="/auth/signin?redirect=/bookings" className="text-sm font-medium text-[#003580] hover:underline">
+              Sign in to view bookings
+            </Link>
+          </CardContent>
+        </Card>
+      </main>
+    )
+  }
+
   if (error || !booking) {
     return (
       <div className="min-h-screen bg-gray-50 py-8">
@@ -184,7 +203,7 @@ export default function PaymentSuccessPage() {
                 <p className="text-sm text-red-700">{error || 'Failed to load booking details'}</p>
               </div>
               <p className="text-gray-600 text-sm">
-                Your payment may have been authorized, but we couldn't complete the confirmation. 
+                Your payment may have been authorized, but we couldn&apos;t verify the booking request.
                 Please check your email or contact support with your booking reference.
               </p>
               <div className="flex gap-4">
@@ -209,6 +228,13 @@ export default function PaymentSuccessPage() {
   const heroImage = primaryGymImageHeroSrc(booking.gym.images)
   const confirmationNumber = booking.booking_reference || booking.id
   const pin = booking.booking_pin || 'N/A'
+  const canonicalStatus = toCanonicalBookingStatus(booking.status)
+  const gymConfirmed = !!booking.gym_confirmed_at || canonicalStatus === 'paid' || canonicalStatus === 'completed'
+  const bookingLabel = gymConfirmed ? 'Gym confirmed' : 'Request received'
+  const heading = gymConfirmed
+    ? `Your dates at ${booking.gym.name} are confirmed.`
+    : `Your request for ${booking.gym.name} is awaiting gym confirmation.`
+  const paymentCaptured = canonicalStatus === 'paid' || canonicalStatus === 'completed'
 
   return (
     <div className="min-h-screen bg-white">
@@ -218,15 +244,15 @@ export default function PaymentSuccessPage() {
         <div className="px-4 pt-4">
           <div className="flex items-center gap-2 mb-3">
             <Check className="w-5 h-5 text-green-600" />
-            <span className="text-green-600 font-semibold text-sm">Confirmed</span>
+            <span className="text-green-600 font-semibold text-sm">{bookingLabel}</span>
           </div>
           <h1 className="text-xl font-bold text-gray-900 mb-2">
-            Your booking in {booking.gym.city || booking.gym.name} is confirmed.
+            {heading}
           </h1>
           <div className="flex items-center gap-2 text-sm text-gray-600">
             <Check className="w-4 h-4 text-green-600" />
             <span>
-              Your confirmation is on its way to {booking.guest_email || 'your email'}
+              Look for booking updates at {booking.guest_email || 'your email'}.
             </span>
           </div>
           {/* Divider below hero section */}
@@ -402,10 +428,11 @@ export default function PaymentSuccessPage() {
               <div className="flex items-start gap-3">
                 <Lock className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
                 <div className="flex-1">
-                  <h3 className="font-semibold text-sm text-blue-900 mb-1">Payment Authorized</h3>
+                  <h3 className="font-semibold text-sm text-blue-900 mb-1">{paymentCaptured ? 'Payment received' : 'Payment authorized'}</h3>
                   <p className="text-sm text-blue-800">
-                    Your card has been authorized for {formatPrice(convertPrice(booking.total_price, booking.gym.currency))}. 
-                    You'll only be charged once the gym confirms your booking. We'll notify you via email when your booking is confirmed.
+                    {paymentCaptured ? 'Payment received: ' : 'Your card has been authorized for '}
+                    {formatPrice(convertPrice(booking.total_price, booking.gym.currency))}.
+                    {paymentCaptured ? '' : ' This is a hold. Payment is captured after the gym accepts and according to your booking policy.'}
                   </p>
                 </div>
               </div>
@@ -480,7 +507,7 @@ export default function PaymentSuccessPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm text-gray-600">
-                If you have any questions about your booking, we're here to help.
+                If you have any questions about your booking, we&apos;re here to help.
               </p>
               <div className="flex flex-col gap-3">
                 <Button className="bg-[#003580] hover:bg-[#003580]/90 text-white w-full" onClick={() => setContactModalOpen(true)}>
@@ -508,15 +535,15 @@ export default function PaymentSuccessPage() {
                 <div>
                   <div className="flex items-center gap-2 mb-2">
                     <Check className="w-5 h-5 text-green-600" />
-                    <span className="text-green-600 font-semibold text-sm">Confirmed</span>
+                    <span className="text-green-600 font-semibold text-sm">{bookingLabel}</span>
                   </div>
                   <h1 className="text-2xl font-bold text-gray-900 mb-2">
-                    Your booking in {booking.gym.city || booking.gym.name} is confirmed.
+                    {heading}
                   </h1>
                   <div className="flex items-center gap-2 text-sm text-gray-600">
                     <Check className="w-4 h-4 text-green-600" />
                     <span>
-                      Your confirmation is on its way to {booking.guest_email || 'your email'}
+                      Look for booking updates at {booking.guest_email || 'your email'}.
                     </span>
                     <Link href="#" className="text-[#003580] hover:underline">
                       Edit
@@ -531,7 +558,7 @@ export default function PaymentSuccessPage() {
                 </Button>
                 <Button variant="outline" className="flex items-center gap-2">
                   <Download className="w-4 h-4" />
-                  Save confirmation to phone
+                  Save booking details to phone
                 </Button>
               </div>
             </div>
@@ -541,10 +568,11 @@ export default function PaymentSuccessPage() {
               <div className="flex items-start gap-3">
                 <Lock className="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
                 <div className="flex-1">
-                  <h3 className="font-semibold text-sm text-blue-900 mb-1">Payment Authorized</h3>
+                  <h3 className="font-semibold text-sm text-blue-900 mb-1">{paymentCaptured ? 'Payment received' : 'Payment authorized'}</h3>
                   <p className="text-sm text-blue-800">
-                    Your card has been authorized for {formatPrice(convertPrice(booking.total_price, booking.gym.currency))}. 
-                    You'll only be charged once the gym confirms your booking. We'll notify you via email when your booking is confirmed.
+                    {paymentCaptured ? 'Payment received: ' : 'Your card has been authorized for '}
+                    {formatPrice(convertPrice(booking.total_price, booking.gym.currency))}.
+                    {paymentCaptured ? '' : ' This is a hold. Payment is captured after the gym accepts and according to your booking policy.'}
               </p>
                 </div>
               </div>
@@ -611,7 +639,7 @@ export default function PaymentSuccessPage() {
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Need help?</h2>
               <div className="space-y-3">
                 <p className="text-sm text-gray-600">
-                  If you have any questions about your booking, we're here to help.
+                  If you have any questions about your booking, we&apos;re here to help.
                 </p>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <Button className="bg-[#003580] hover:bg-[#003580]/90 text-white" onClick={() => setContactModalOpen(true)}>
@@ -715,7 +743,7 @@ export default function PaymentSuccessPage() {
                 <div className="flex items-start gap-2">
                   <Check className="w-4 h-4 text-green-600 flex-shrink-0 mt-0.5" />
                   <p className="text-sm text-gray-700">
-                    Your booking is protected and confirmed
+                    {gymConfirmed ? 'The gym has confirmed your dates.' : 'Your dates are not final until the gym confirms.'}
                   </p>
                 </div>
                 <div className="flex items-start gap-2">
@@ -773,12 +801,12 @@ export default function PaymentSuccessPage() {
                   booking.status === 'declined' ? 'bg-red-100 text-red-800' :
                   'bg-gray-100 text-gray-800'
                 }`}>
-                  {canonicalBookingStatusLabel(toCanonicalBookingStatus(booking.status))}
+                  {!gymConfirmed && canonicalStatus === 'confirmed' ? 'Awaiting gym' : canonicalBookingStatusLabel(canonicalStatus)}
                 </span>
               </div>
-              {toCanonicalBookingStatus(booking.status) === 'pending' && (
+              {!gymConfirmed && (canonicalStatus === 'pending' || canonicalStatus === 'confirmed') && (
                 <p className="text-sm text-gray-600 mt-2">
-                  Your booking is being confirmed with the gym. You'll be notified once it's confirmed.
+                  We&apos;ll email you when the gym confirms your dates.
                 </p>
               )}
             </div>
@@ -1025,7 +1053,7 @@ function ContactSupportModal({
             </div>
             <h3 className="text-lg font-semibold text-gray-900 mb-2">Message Sent!</h3>
             <p className="text-sm text-gray-600">
-              We'll get back to you as soon as possible.
+              We&apos;ll get back to you as soon as possible.
             </p>
           </div>
         ) : (

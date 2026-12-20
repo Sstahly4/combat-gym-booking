@@ -426,6 +426,7 @@ export default function AdminOverviewPage() {
       </section>
 
       <BookingDetailsModal
+        key={selectedBookingId}
         bookingId={selectedBookingId}
         isOpen={!!selectedBookingId}
         onClose={() => setSelectedBookingId(null)}

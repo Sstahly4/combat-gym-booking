@@ -71,7 +71,7 @@ export async function GET(request: NextRequest) {
       processed.push({ id: row.id, status: result.alreadyCaptured ? 'skipped' : 'captured' })
       continue
     }
-    if (result.code === 'CAPTURE_TOO_EARLY') {
+    if (result.code === 'CAPTURE_TOO_EARLY' || result.code === 'GYM_CONFIRMATION_REQUIRED') {
       processed.push({ id: row.id, status: 'skipped' })
       continue
     }
