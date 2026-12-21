@@ -292,14 +292,18 @@ export async function expireGymBookingResponse(
     return
   }
   await releaseHold(booking.stripe_payment_intent_id)
-  const { error } = await db
+  const { data: cancelled, error } = await db
     .from('bookings')
     .update(buildBookingStatusUpdate('cancelled'))
     .eq('id', booking.id)
     .in('status', ['pending', 'confirmed', AWAITING_GYM_STATUS])
+    .select('id')
+    .maybeSingle()
   if (error) throw error
   await markToken(db, tokenId, 'expired')
-  if (booking.guest_email) {
+  // Only the request that actually closed the booking may email the guest.
+  // A later page load, cron retry, or link preview must not send it again.
+  if (cancelled && booking.guest_email) {
     await sendBookingRequestDeclinedEmail({
       bookingReference: booking.booking_reference || booking.id,
       guestName: booking.guest_name || 'Guest',
@@ -313,7 +317,7 @@ export async function expireGymBookingResponse(
 export async function cancelStalePendingBookings(db: SupabaseClient, today = new Date().toISOString().slice(0, 10)) {
   const { data, error } = await db
     .from('bookings')
-    .select('id, status, start_date, stripe_payment_intent_id, guest_email, guest_name, booking_reference, gym:gyms(name)')
+    .select('id, status, start_date, stripe_payment_intent_id')
     .in('status', ['pending', AWAITING_GYM_STATUS])
     .lt('start_date', today)
   if (error) throw error
@@ -321,23 +325,18 @@ export async function cancelStalePendingBookings(db: SupabaseClient, today = new
   let cancelled = 0
   for (const booking of data || []) {
     await releaseHold(booking.stripe_payment_intent_id)
-    const { error: updateError } = await db
+    const { data: updated, error: updateError } = await db
       .from('bookings')
       .update(buildBookingStatusUpdate('cancelled'))
       .eq('id', booking.id)
       .in('status', ['pending', AWAITING_GYM_STATUS])
+      .select('id')
+      .maybeSingle()
     if (updateError) throw updateError
+    if (!updated) continue
     cancelled++
-    if (booking.guest_email) {
-      const gym = booking.gym as { name?: string } | null
-      await sendBookingRequestDeclinedEmail({
-        bookingReference: booking.booking_reference || booking.id,
-        guestName: booking.guest_name || 'Guest',
-        guestEmail: booking.guest_email,
-        gymName: gym?.name || 'the gym',
-        reason: 'These dates have already passed, so the booking was cancelled and any card hold was released.',
-      })
-    }
+    // Past-date cleanup is not a gym decline. Emailing every leftover pending
+    // booking sent the "can't accommodate" notice once per old request.
   }
   return cancelled
 }
