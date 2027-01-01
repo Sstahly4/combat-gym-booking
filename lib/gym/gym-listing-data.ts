@@ -101,7 +101,7 @@ async function loadPublicGymRow(
 
   if (error) {
     console.error('Error fetching public gym:', error)
-    return null
+    throw new Error(`Public gym fetch failed: ${error.message}`)
   }
   if (!gymData?.id) return null
 
@@ -111,26 +111,23 @@ async function loadPublicGymRow(
 
 export const getPublicGym = unstable_cache(
   async (id: string): Promise<GymListing | null> => {
-    try {
-      const supabase = createPublicClient()
-      const [gymRes, stats] = await Promise.all([
-        supabase
-          .from('gyms')
-          .select(GYM_LISTING_SELECT)
-          .eq('id', id)
-          .in('verification_status', ['verified', 'trusted'])
-          .maybeSingle(),
-        fetchGymReviewStats(supabase, id),
-      ])
-      if (gymRes.error) {
-        console.error('Error fetching public gym:', gymRes.error)
-        return null
-      }
-      return assembleGymListing(gymRes.data as Record<string, unknown> | null, stats)
-    } catch (err) {
-      console.error('Error in getPublicGym:', err)
-      return null
+    const supabase = createPublicClient()
+    const [gymRes, stats] = await Promise.all([
+      supabase
+        .from('gyms')
+        .select(GYM_LISTING_SELECT)
+        .eq('id', id)
+        .in('verification_status', ['verified', 'trusted'])
+        .maybeSingle(),
+      fetchGymReviewStats(supabase, id),
+    ])
+    // Throw on transport/query errors so unstable_cache keeps the last good
+    // entry instead of caching a null "not found" for an hour.
+    if (gymRes.error) {
+      console.error('Error fetching public gym:', gymRes.error)
+      throw new Error(`Public gym fetch failed: ${gymRes.error.message}`)
     }
+    return assembleGymListing(gymRes.data as Record<string, unknown> | null, stats)
   },
   ['gym-detail'],
   { revalidate: 3600, tags: ['gyms'] },
@@ -138,13 +135,8 @@ export const getPublicGym = unstable_cache(
 
 export const getPublicGymBySlug = unstable_cache(
   async (slug: string): Promise<GymListing | null> => {
-    try {
-      const supabase = createPublicClient()
-      return await loadPublicGymRow(supabase, { column: 'slug', value: slug })
-    } catch (err) {
-      console.error('Error in getPublicGymBySlug:', err)
-      return null
-    }
+    const supabase = createPublicClient()
+    return await loadPublicGymRow(supabase, { column: 'slug', value: slug })
   },
   ['gym-detail-by-slug'],
   { revalidate: 3600, tags: ['gyms'] },

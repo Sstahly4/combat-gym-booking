@@ -240,7 +240,7 @@ async function fetchLiveDestinationRows(): Promise<GymCityRow[]> {
 
   if (error) {
     console.error('[live-destinations] fetch failed', error.message)
-    return []
+    throw new Error(`Live destinations fetch failed: ${error.message}`)
   }
   return (data ?? []) as GymCityRow[]
 }

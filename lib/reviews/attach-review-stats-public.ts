@@ -14,10 +14,15 @@ export async function attachReviewStatsPublic<T extends { id?: string | null }>(
   if (ids.length === 0) return gyms as Array<WithReviewStats<T>>
 
   const supabase = createPublicClient()
-  const { data: reviews } = await supabase
+  const { data: reviews, error } = await supabase
     .from('reviews')
     .select('gym_id, rating')
     .in('gym_id', ids)
+
+  if (error) {
+    console.error('attachReviewStatsPublic:', error)
+    throw new Error(`Public review stats fetch failed: ${error.message}`)
+  }
 
   const byGym: Record<string, number[]> = {}
   reviews?.forEach((r: any) => {

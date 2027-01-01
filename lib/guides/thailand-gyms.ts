@@ -56,19 +56,32 @@ function sortGymImages(gyms: GuideGym[]): GuideGym[] {
   return gyms
 }
 
+/**
+ * Uncached Thailand gym pool loader.
+ * Exported for unit tests — production callers use getThailandGuidePoolCached.
+ */
+export async function loadThailandGuidePool(): Promise<GuideGym[]> {
+  const supabase = createPublicClient()
+  const { data, error } = await supabase
+    .from('gyms')
+    .select('*, images:gym_images(url, variants, order)')
+    .in('verification_status', LIVE_STATUSES)
+    .ilike('country', '%Thailand%')
+
+  // Throw on failure so unstable_cache keeps the last good payload instead of
+  // caching [] for an hour (which rendered “0 Verified/trusted … camps”).
+  if (error) {
+    console.error('getThailandGuidePoolCached:', error)
+    throw new Error(`Thailand guide pool fetch failed: ${error.message}`)
+  }
+
+  const gyms = sortGymImages((data || []) as GuideGym[])
+  return (await attachReviewStatsPublic(gyms)) as GuideGym[]
+}
+
 /** One cached Thailand pool — all guide pages filter in memory instead of re-querying. */
 const getThailandGuidePoolCached = unstable_cache(
-  async (): Promise<GuideGym[]> => {
-    const supabase = createPublicClient()
-    const { data } = await supabase
-      .from('gyms')
-      .select('*, images:gym_images(url, variants, order)')
-      .in('verification_status', LIVE_STATUSES)
-      .ilike('country', '%Thailand%')
-
-    const gyms = sortGymImages((data || []) as GuideGym[])
-    return (await attachReviewStatsPublic(gyms)) as GuideGym[]
-  },
+  loadThailandGuidePool,
   ['thailand-guide-pool-v1'],
   { revalidate: 3600 },
 )

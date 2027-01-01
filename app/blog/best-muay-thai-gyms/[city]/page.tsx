@@ -11,7 +11,7 @@ import {
   MUAY_THAI_CITY_GUIDE_DATE_MODIFIED,
   MUAY_THAI_CITY_GUIDE_DATE_PUBLISHED,
 } from '@/lib/guides/city-guide-seo'
-import { slugToLocation } from '@/lib/seo/location-slug'
+import { locationToSlug, slugToLocation } from '@/lib/seo/location-slug'
 import {
   buildArticleLd,
   buildBreadcrumbLd,
@@ -37,6 +37,24 @@ const HERO_IMAGE = '/Khun_3_c4e13bdce8_c0b7f8b5b5.avif'
 
 function buildCopy(city: string) {
   return buildMuayThaiCityGuideSeo(city)
+}
+
+export const dynamicParams = true
+
+/** Pre-render every Thailand Muay Thai city that has live listings (ISR via blog layout). */
+export async function generateStaticParams() {
+  try {
+    const gyms = await getThailandGymsForGuide({ discipline: 'Muay Thai' })
+    const cities = new Set<string>()
+    for (const gym of gyms) {
+      const city = gym.city?.trim()
+      if (city) cities.add(locationToSlug(city))
+    }
+    return Array.from(cities).map((city) => ({ city }))
+  } catch (err) {
+    console.error('generateStaticParams(city guides) failed:', err)
+    return []
+  }
 }
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
