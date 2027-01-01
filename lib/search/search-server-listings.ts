@@ -190,7 +190,7 @@ export async function fetchSearchGymsServer(
     const { data, error } = await regionalQuery
     if (error) {
       console.error('fetchSearchGymsServer regional:', error)
-      return { gyms: [], nearbyGyms: [] }
+      throw new Error(`Search gyms regional fetch failed: ${error.message}`)
     }
 
     const enriched = await enrichSearchGyms(supabase, data || [])
@@ -222,7 +222,7 @@ export async function fetchSearchGymsServer(
   const { data, error } = await query
   if (error) {
     console.error('fetchSearchGymsServer:', error)
-    return { gyms: [], nearbyGyms: [] }
+    throw new Error(`Search gyms fetch failed: ${error.message}`)
   }
 
   const enriched = await enrichSearchGyms(supabase, data || [])

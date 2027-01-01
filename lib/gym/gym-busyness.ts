@@ -80,7 +80,11 @@ export async function getGymBusyness(gymId: string): Promise<GymBusynessRecord |
     .eq('gym_id', gymId)
     .maybeSingle()
 
-  if (error || !data) return null
+  if (error) {
+    console.error('getGymBusyness:', error)
+    throw new Error(`Gym busyness fetch failed: ${error.message}`)
+  }
+  if (!data) return null
   return resolveBusynessRecord(data as BusynessRow, gymId)
 }
 

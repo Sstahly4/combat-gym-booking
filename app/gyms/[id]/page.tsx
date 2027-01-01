@@ -96,13 +96,17 @@ export async function generateStaticParams() {
 const getGymMetadata = unstable_cache(
   async (idOrSlug: string) => {
     const supabase = createPublicClient()
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('gyms')
       .select(
         'id, slug, name, description, tagline, city, disciplines, verification_status, amenities, images:gym_images(url, variants, order)',
       )
       .or(looksLikeUuid(idOrSlug) ? `id.eq.${idOrSlug}` : `slug.eq.${idOrSlug}`)
       .maybeSingle()
+    if (error) {
+      console.error('getGymMetadata:', error)
+      throw new Error(`Gym metadata fetch failed: ${error.message}`)
+    }
     return data
   },
   ['gym-metadata'],
@@ -177,15 +181,15 @@ export async function generateMetadata({
 
 export default async function GymDetailsPage({
   params,
-  searchParams,
 }: {
   params: { id: string }
-  searchParams?: Record<string, string | string[] | undefined>
 }) {
   const idOrSlug = params.id
   let gym = looksLikeUuid(idOrSlug) ? await getPublicGym(idOrSlug) : await getPublicGymBySlug(idOrSlug)
   let isOwner = false
   if (!gym) {
+    // Owner draft preview only — uses cookies(), so this path is dynamic.
+    // Public verified/trusted hits never enter here and stay ISR-cached.
     gym = looksLikeUuid(idOrSlug) ? await getOwnerDraftGym(idOrSlug) : null
     isOwner = !!gym
   }
@@ -200,16 +204,11 @@ export default async function GymDetailsPage({
     notFound()
   }
 
+  // Do not read searchParams here — that opts the whole route into dynamic
+  // rendering and disables `revalidate` / CDN caching. Booking query params
+  // (checkin/checkout) are applied client-side via GymPageClientShell.
   if (looksLikeUuid(idOrSlug) && gym.slug?.trim()) {
-    const qs = new URLSearchParams()
-    if (searchParams) {
-      for (const [key, value] of Object.entries(searchParams)) {
-        if (typeof value === 'string') qs.set(key, value)
-        else if (Array.isArray(value)) value.forEach((v) => qs.append(key, v))
-      }
-    }
-    const query = qs.toString()
-    permanentRedirect(`${gymCanonicalPath(gym)}${query ? `?${query}` : ''}`)
+    permanentRedirect(gymCanonicalPath(gym))
   }
 
   const { reviewCount, averageRating } = gym

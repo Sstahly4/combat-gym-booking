@@ -49,21 +49,16 @@ export function buildTier4GuideCopyFromSlug(
 
 const getAmenityCatalogCached = unstable_cache(
   async (): Promise<AmenityCatalogRow[]> => {
-    try {
-      const supabase = createPublicClient()
-      const { data, error } = await supabase
-        .from('amenities')
-        .select('id, key, name, slug, category')
-        .order('name')
-      if (error) {
-        console.error('getAmenityCatalogCached:', error)
-        return []
-      }
-      return (data || []) as AmenityCatalogRow[]
-    } catch (err) {
-      console.error('getAmenityCatalogCached failed:', err)
-      return []
+    const supabase = createPublicClient()
+    const { data, error } = await supabase
+      .from('amenities')
+      .select('id, key, name, slug, category')
+      .order('name')
+    if (error) {
+      console.error('getAmenityCatalogCached:', error)
+      throw new Error(`Amenity catalog fetch failed: ${error.message}`)
     }
+    return (data || []) as AmenityCatalogRow[]
   },
   ['amenity-catalog-v1'],
   { revalidate: 3600, tags: ['gyms'] },
@@ -72,24 +67,20 @@ const getAmenityCatalogCached = unstable_cache(
 const getGymAmenitySlugsCached = unstable_cache(
   async (): Promise<Record<string, string[]>> => {
     const byGym: Record<string, string[]> = {}
-    try {
-      const supabase = createPublicClient()
-      const { data, error } = await supabase
-        .from('gym_amenities')
-        .select('gym_id, amenity:amenities(slug)')
-      if (error) {
-        console.error('getGymAmenitySlugsCached:', error)
-        return byGym
-      }
-      for (const row of data || []) {
-        const gymId = row.gym_id as string
-        const slug = (row.amenity as { slug?: string } | null)?.slug
-        if (!gymId || !slug) continue
-        if (!byGym[gymId]) byGym[gymId] = []
-        if (!byGym[gymId]!.includes(slug)) byGym[gymId]!.push(slug)
-      }
-    } catch (err) {
-      console.error('getGymAmenitySlugsCached failed:', err)
+    const supabase = createPublicClient()
+    const { data, error } = await supabase
+      .from('gym_amenities')
+      .select('gym_id, amenity:amenities(slug)')
+    if (error) {
+      console.error('getGymAmenitySlugsCached:', error)
+      throw new Error(`Gym amenity slugs fetch failed: ${error.message}`)
+    }
+    for (const row of data || []) {
+      const gymId = row.gym_id as string
+      const slug = (row.amenity as { slug?: string } | null)?.slug
+      if (!gymId || !slug) continue
+      if (!byGym[gymId]) byGym[gymId] = []
+      if (!byGym[gymId]!.includes(slug)) byGym[gymId]!.push(slug)
     }
     return byGym
   },

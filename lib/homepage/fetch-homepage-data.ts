@@ -32,13 +32,18 @@ const HOMEPAGE_CATALOG_POOL_SIZE = 120
 
 async function fetchSlimGymsWithPackages(): Promise<HomepageGym[]> {
   const supabase = createPublicClient()
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('gyms')
     .select(HOMEPAGE_SLIM_GYM_WITH_PACKAGES_SELECT)
     .in('verification_status', [...LIVE_VERIFICATION])
     .order('order', GYM_IMAGE_ORDER)
     .limit(1, { foreignTable: 'gym_images' })
     .limit(HOMEPAGE_CATALOG_POOL_SIZE)
+
+  if (error) {
+    console.error('fetchSlimGymsWithPackages:', error)
+    throw new Error(`Homepage gyms fetch failed: ${error.message}`)
+  }
 
   const gyms = sortGymImages((data || []) as HomepageGym[])
   const withReviews = await attachReviewStatsPublic(gyms)
@@ -51,7 +56,7 @@ async function fetchSlimGymsWithPackages(): Promise<HomepageGym[]> {
 
 async function fetchFirstRowPool(): Promise<HomepageGym[]> {
   const supabase = createPublicClient()
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('gyms')
     .select(HOMEPAGE_CARD_GYM_SELECT)
     .in('verification_status', [...LIVE_VERIFICATION])
@@ -59,16 +64,26 @@ async function fetchFirstRowPool(): Promise<HomepageGym[]> {
     .limit(1, { foreignTable: 'gym_images' })
     .limit(FIRST_ROW_POOL_SIZE)
 
+  if (error) {
+    console.error('fetchFirstRowPool:', error)
+    throw new Error(`Homepage first-row fetch failed: ${error.message}`)
+  }
+
   return sortGymImages((data || []) as HomepageGym[])
 }
 
 async function fetchGymCountsByDiscipline(): Promise<Record<string, number>> {
   const supabase = createPublicClient()
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('gyms')
     .select('disciplines')
     .eq('verification_status', 'verified')
     .eq('status', 'approved')
+
+  if (error) {
+    console.error('fetchGymCountsByDiscipline:', error)
+    throw new Error(`Homepage discipline counts fetch failed: ${error.message}`)
+  }
 
   if (!data) return {}
 
@@ -94,11 +109,16 @@ async function fetchGymCountsByDiscipline(): Promise<Record<string, number>> {
 
 async function fetchOffers(): Promise<Offer[]> {
   const supabase = createPublicClient()
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('offers')
     .select('*')
     .eq('is_active', true)
     .order('created_at', { ascending: false })
+
+  if (error) {
+    console.error('fetchOffers:', error)
+    throw new Error(`Homepage offers fetch failed: ${error.message}`)
+  }
 
   const now = new Date()
 
